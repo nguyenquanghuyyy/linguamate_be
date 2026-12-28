@@ -19,6 +19,14 @@ enum EnglishLevel {
   UPPER_INTERMEDIATE
 }
 
+enum SentenceTopic {
+  DAILY_LIFE
+  WORK_OFFICE
+  TRAVEL_TRANSPORT
+  FOOD_SHOPPING
+  TECHNOLOGY_STUDY
+}
+
 model User {
   id           String       @id @default(cuid())
   email        String       @unique
@@ -51,4 +59,26 @@ model RefreshSession {
   @@index([userId])
   @@index([expiresAt])
   @@map("refresh_sessions")
+}
+
+model SampleSentence {
+  id                String        @id @default(cuid())
+  code              String        @unique
+  content           String
+  phoneticIpa       String        @map("phonetic_ipa")
+  vietnameseMeaning String        @map("vietnamese_meaning")
+  pronunciationTip  String        @map("pronunciation_tip")
+  focusSounds       String        @map("focus_sounds")
+  topic             SentenceTopic
+  level             EnglishLevel
+  audioUrl          String        @map("audio_url")
+  sortOrder         Int           @default(0) @map("sort_order")
+  isActive          Boolean       @default(true) @map("is_active")
+  createdAt         DateTime      @default(now()) @map("created_at")
+  updatedAt         DateTime      @updatedAt @map("updated_at")
+
+  @@index([topic, level])
+  @@index([level, sortOrder])
+  @@index([isActive, sortOrder])
+  @@map("sample_sentences")
 }
