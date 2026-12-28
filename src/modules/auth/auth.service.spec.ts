@@ -164,6 +164,25 @@ describe('AuthService', () => {
     );
   });
 
+  it('rejects concurrent duplicate refresh token rotation atomically', async () => {
+    const refreshToken = await jwtService.signAsync(
+      { sub: baseUser.id, jti: 'jti-2', type: 'refresh' },
+      { secret: 'test-refresh-secret-0987654321', expiresIn: 3600 },
+    );
+    prisma.refreshSession.findUnique.mockResolvedValue({
+      id: 'sess-2',
+      userId: baseUser.id,
+      revokedAt: null,
+      expiresAt: new Date(Date.now() + 3600_000),
+      user: baseUser,
+    });
+    prisma.refreshSession.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.refresh(refreshToken, {})).rejects.toThrow(
+      UnauthorizedException,
+    );
+  });
+
   it('changes password, hashes with Argon2id, and revokes all active sessions', async () => {
     const oldHash = await argon2.hash('OldPass123', { type: argon2.argon2id });
     prisma.user.findUnique.mockResolvedValue({

@@ -258,11 +258,18 @@ export class AuthService {
       throw new UnauthorizedException('Phiên đăng nhập đã bị thu hồi hoặc hết hạn.');
     }
 
-    // Thu hồi token cũ trước khi cấp cặp token mới (Refresh Token Rotation)
-    await this.prisma.refreshSession.update({
-      where: { id: session.id },
+    // Thu hồi token cũ một cách nguyên tử trước khi cấp cặp token mới (chống race condition xoay vòng 2 lần)
+    const revoked = await this.prisma.refreshSession.updateMany({
+      where: {
+        id: session.id,
+        revokedAt: null,
+      },
       data: { revokedAt: new Date() },
     });
+
+    if (revoked.count !== 1) {
+      throw new UnauthorizedException('Phiên đăng nhập đã được làm mới hoặc thu hồi.');
+    }
 
     return this.issueTokensAndSession(session.user, meta);
   }

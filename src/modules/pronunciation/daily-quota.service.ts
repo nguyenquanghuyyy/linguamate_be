@@ -76,20 +76,17 @@ export class DailyQuotaService {
   ): Promise<DailyQuotaStatus> {
     const usageDate = this.getVietnamDateKey();
 
-    await this.prisma.dailyUsageQuota.upsert({
-      where: {
-        userId_usageDate: {
+    // Tạo bản ghi ngày hôm nay an toàn dưới request đồng thời (skipDuplicates tránh lỗi P2002)
+    await this.prisma.dailyUsageQuota.createMany({
+      data: [
+        {
           userId,
           usageDate,
+          pronunciationCount: 0,
+          geminiExplanationCount: 0,
         },
-      },
-      create: {
-        userId,
-        usageDate,
-        pronunciationCount: 0,
-        geminiExplanationCount: 0,
-      },
-      update: {},
+      ],
+      skipDuplicates: true,
     });
 
     const updated = await this.prisma.dailyUsageQuota.updateMany({

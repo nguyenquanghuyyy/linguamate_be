@@ -1,11 +1,9 @@
 import {
-  BadGatewayException,
+  BadRequestException,
   ForbiddenException,
-  GatewayTimeoutException,
   Inject,
   Injectable,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
 import { AiExplanationStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -107,12 +105,8 @@ export class PronunciationService {
         language: 'en-US',
       });
     } catch (error) {
-      // Hoàn lại 1 lượt nếu lỗi hạ tầng/timeout từ phía Azure để học viên không bị mất oan lượt
-      if (
-        error instanceof GatewayTimeoutException ||
-        error instanceof BadGatewayException ||
-        error instanceof ServiceUnavailableException
-      ) {
+      // Hoàn lại 1 lượt nếu lỗi không phải do dữ liệu người dùng (timeout 504, 502, 503, Azure 429)
+      if (!(error instanceof BadRequestException)) {
         await this.dailyQuota.refundPronunciationQuota(params.userId);
       }
       throw error;
@@ -133,24 +127,32 @@ export class PronunciationService {
       problemWordCount: problemWords.length,
     };
 
-    const attempt = await this.prisma.pronunciationAttempt.create({
-      data: {
-        userId: params.userId,
-        sentenceId: sentence.id,
-        recognizedText: azureResult.recognizedText,
-        accuracyScore: azureResult.accuracyScore,
-        fluencyScore: azureResult.fluencyScore,
-        completenessScore: azureResult.completenessScore,
-        pronunciationScore: azureResult.pronunciationScore,
-        durationSeconds: normalized.durationSeconds,
-        wordAssessments:
-          azureResult.words as unknown as Prisma.InputJsonValue,
-        rawAzureSummary: rawAzureSummary as Prisma.InputJsonValue,
-        aiExplanationStatus: AiExplanationStatus.PENDING,
-        processingTimeMs,
-      },
-      select: ATTEMPT_SELECT,
-    });
+    let attempt;
+    try {
+      attempt = await this.prisma.pronunciationAttempt.create({
+        data: {
+          userId: params.userId,
+          sentenceId: sentence.id,
+          recognizedText: azureResult.recognizedText,
+          accuracyScore: azureResult.accuracyScore,
+          fluencyScore: azureResult.fluencyScore,
+          completenessScore: azureResult.completenessScore,
+          pronunciationScore: azureResult.pronunciationScore,
+          durationSeconds: normalized.durationSeconds,
+          wordAssessments:
+            azureResult.words as unknown as Prisma.InputJsonValue,
+          rawAzureSummary: rawAzureSummary as Prisma.InputJsonValue,
+          aiExplanationStatus: AiExplanationStatus.PENDING,
+          processingTimeMs,
+        },
+        select: ATTEMPT_SELECT,
+      });
+    } catch (dbError) {
+      await this.dailyQuota
+        .refundPronunciationQuota(params.userId)
+        .catch(() => {});
+      throw dbError;
+    }
 
     quotaStatus = await this.dailyQuota.getQuotaStatus(params.userId);
 
