@@ -27,6 +27,13 @@ enum SentenceTopic {
   TECHNOLOGY_STUDY
 }
 
+enum AiExplanationStatus {
+  PENDING
+  COMPLETED
+  FAILED
+  SKIPPED
+}
+
 model User {
   id           String       @id @default(cuid())
   email        String       @unique
@@ -38,7 +45,9 @@ model User {
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")
 
-  refreshSessions RefreshSession[]
+  refreshSessions       RefreshSession[]
+  pronunciationAttempts PronunciationAttempt[]
+  dailyUsageQuotas      DailyUsageQuota[]
 
   @@index([createdAt])
   @@map("users")
@@ -77,8 +86,54 @@ model SampleSentence {
   createdAt         DateTime      @default(now()) @map("created_at")
   updatedAt         DateTime      @updatedAt @map("updated_at")
 
+  pronunciationAttempts PronunciationAttempt[]
+
   @@index([topic, level])
   @@index([level, sortOrder])
   @@index([isActive, sortOrder])
   @@map("sample_sentences")
+}
+
+model PronunciationAttempt {
+  id                  String              @id @default(cuid())
+  userId              String              @map("user_id")
+  sentenceId          String              @map("sentence_id")
+  recognizedText      String              @map("recognized_text")
+  accuracyScore       Float               @map("accuracy_score")
+  fluencyScore        Float               @map("fluency_score")
+  completenessScore   Float               @map("completeness_score")
+  pronunciationScore  Float               @map("pronunciation_score")
+  durationSeconds     Float               @map("duration_seconds")
+  wordAssessments     Json                @map("word_assessments")
+  rawAzureSummary     Json                @map("raw_azure_summary")
+  aiExplanationStatus AiExplanationStatus @default(PENDING) @map("ai_explanation_status")
+  aiExplanationVi     String?             @map("ai_explanation_vi")
+  aiExplainedAt       DateTime?           @map("ai_explained_at")
+  aiErrorMessage      String?             @map("ai_error_message")
+  processingTimeMs    Int                 @map("processing_time_ms")
+  createdAt           DateTime            @default(now()) @map("created_at")
+  updatedAt           DateTime            @updatedAt @map("updated_at")
+
+  user     User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sentence SampleSentence @relation(fields: [sentenceId], references: [id], onDelete: Restrict)
+
+  @@index([userId, createdAt])
+  @@index([userId, sentenceId])
+  @@map("pronunciation_attempts")
+}
+
+model DailyUsageQuota {
+  id                     String   @id @default(cuid())
+  userId                 String   @map("user_id")
+  usageDate              String   @map("usage_date")
+  pronunciationCount     Int      @default(0) @map("pronunciation_count")
+  geminiExplanationCount Int      @default(0) @map("gemini_explanation_count")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, usageDate])
+  @@index([usageDate])
+  @@map("daily_usage_quotas")
 }
