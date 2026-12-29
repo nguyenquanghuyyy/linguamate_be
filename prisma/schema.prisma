@@ -41,6 +41,12 @@ enum LearningModuleType {
   GRAMMAR
 }
 
+enum VocabularyMemoryStatus {
+  NEW
+  LEARNING
+  MASTERED
+}
+
 model User {
   id           String       @id @default(cuid())
   email        String       @unique
@@ -52,10 +58,12 @@ model User {
   createdAt    DateTime     @default(now()) @map("created_at")
   updatedAt    DateTime     @updatedAt @map("updated_at")
 
-  refreshSessions       RefreshSession[]
-  pronunciationAttempts PronunciationAttempt[]
-  dailyUsageQuotas      DailyUsageQuota[]
-  learningActivities    LearningActivity[]
+  refreshSessions        RefreshSession[]
+  pronunciationAttempts  PronunciationAttempt[]
+  dailyUsageQuotas       DailyUsageQuota[]
+  learningActivities     LearningActivity[]
+  wordProgresses         UserWordProgress[]
+  vocabularyQuizAttempts VocabularyQuizAttempt[]
 
   @@index([createdAt])
   @@map("users")
@@ -161,4 +169,109 @@ model LearningActivity {
   @@index([userId, createdAt])
   @@index([userId, moduleType, createdAt])
   @@map("learning_activities")
+}
+
+model VocabularyCategory {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  nameEn        String   @map("name_en")
+  nameVi        String   @map("name_vi")
+  descriptionVi String   @map("description_vi")
+  sortOrder     Int      @default(0) @map("sort_order")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  topics VocabularyTopic[]
+
+  @@index([isActive, sortOrder])
+  @@map("vocabulary_categories")
+}
+
+model VocabularyTopic {
+  id            String       @id @default(cuid())
+  categoryId    String       @map("category_id")
+  code          String       @unique
+  nameEn        String       @map("name_en")
+  nameVi        String       @map("name_vi")
+  descriptionVi String       @map("description_vi")
+  level         EnglishLevel
+  sortOrder     Int          @default(0) @map("sort_order")
+  isActive      Boolean      @default(true) @map("is_active")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  updatedAt     DateTime     @updatedAt @map("updated_at")
+
+  category     VocabularyCategory      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  words        VocabularyWord[]
+  quizAttempts VocabularyQuizAttempt[]
+
+  @@index([categoryId, sortOrder])
+  @@index([isActive, level])
+  @@map("vocabulary_topics")
+}
+
+model VocabularyWord {
+  id            String   @id @default(cuid())
+  topicId       String   @map("topic_id")
+  code          String   @unique
+  word          String
+  phoneticIpa   String   @map("phonetic_ipa")
+  partOfSpeech  String   @map("part_of_speech")
+  meaningVi     String   @map("meaning_vi")
+  explanationVi String   @map("explanation_vi")
+  exampleEn     String   @map("example_en")
+  exampleVi     String   @map("example_vi")
+  audioUrl      String   @map("audio_url")
+  sortOrder     Int      @default(0) @map("sort_order")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  topic          VocabularyTopic    @relation(fields: [topicId], references: [id], onDelete: Restrict)
+  userProgresses UserWordProgress[]
+
+  @@index([topicId, sortOrder])
+  @@index([isActive, word])
+  @@map("vocabulary_words")
+}
+
+model UserWordProgress {
+  id             String                 @id @default(cuid())
+  userId         String                 @map("user_id")
+  wordId         String                 @map("word_id")
+  isFavorite     Boolean                @default(false) @map("is_favorite")
+  memoryStatus   VocabularyMemoryStatus @default(NEW) @map("memory_status")
+  needsReview    Boolean                @default(false) @map("needs_review")
+  correctCount   Int                    @default(0) @map("correct_count")
+  incorrectCount Int                    @default(0) @map("incorrect_count")
+  lastReviewedAt DateTime?              @map("last_reviewed_at")
+  createdAt      DateTime               @default(now()) @map("created_at")
+  updatedAt      DateTime               @updatedAt @map("updated_at")
+
+  user User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  word VocabularyWord @relation(fields: [wordId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, wordId])
+  @@index([userId, isFavorite])
+  @@index([userId, needsReview])
+  @@index([userId, memoryStatus])
+  @@map("user_word_progresses")
+}
+
+model VocabularyQuizAttempt {
+  id             String   @id @default(cuid())
+  userId         String   @map("user_id")
+  topicId        String?  @map("topic_id")
+  sourceMode     String   @map("source_mode")
+  totalQuestions Int      @map("total_questions")
+  correctAnswers Int      @map("correct_answers")
+  scorePercent   Float    @map("score_percent")
+  details        Json
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  topic VocabularyTopic? @relation(fields: [topicId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@map("vocabulary_quiz_attempts")
 }

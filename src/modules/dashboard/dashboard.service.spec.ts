@@ -15,6 +15,15 @@ describe('DashboardService', () => {
     sampleSentence: {
       count: jest.Mock;
     };
+    vocabularyWord: {
+      count: jest.Mock;
+    };
+    userWordProgress: {
+      findMany: jest.Mock;
+    };
+    vocabularyQuizAttempt: {
+      aggregate: jest.Mock;
+    };
   };
   let dailyQuota: {
     getQuotaStatus: jest.Mock;
@@ -30,6 +39,21 @@ describe('DashboardService', () => {
       },
       sampleSentence: {
         count: jest.fn(),
+      },
+      vocabularyWord: {
+        count: jest.fn().mockResolvedValue(64),
+      },
+      userWordProgress: {
+        findMany: jest.fn().mockResolvedValue([
+          { isFavorite: true, memoryStatus: 'MASTERED', needsReview: false },
+          { isFavorite: false, memoryStatus: 'LEARNING', needsReview: true },
+        ]),
+      },
+      vocabularyQuizAttempt: {
+        aggregate: jest.fn().mockResolvedValue({
+          _count: { _all: 1 },
+          _avg: { scorePercent: 87.5 },
+        }),
       },
     };
     dailyQuota = {

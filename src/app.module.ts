@@ -14,6 +14,7 @@ import { LearningHistoryModule } from './modules/learning-history/learning-histo
 import { PronunciationModule } from './modules/pronunciation/pronunciation.module';
 import { SampleSentencesModule } from './modules/sample-sentences/sample-sentences.module';
 import { UsersModule } from './modules/users/users.module';
+import { VocabularyModule } from './modules/vocabulary/vocabulary.module';
 import { PrismaModule } from './prisma/prisma.module';
 
 @Module({
@@ -36,6 +37,7 @@ import { PrismaModule } from './prisma/prisma.module';
     AiTutorModule,
     PronunciationModule,
     LearningHistoryModule,
+    VocabularyModule,
     DashboardModule,
   ],
   providers: [

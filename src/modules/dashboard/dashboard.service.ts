@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { VocabularyMemoryStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DailyQuotaService } from '../pronunciation/daily-quota.service';
 import { DashboardProgressPeriod } from './dto/query-progress.dto';
@@ -88,6 +89,9 @@ export class DashboardService {
       recentAttempts,
       allAttemptDates,
       quota,
+      totalVocabularyWords,
+      userWordProgresses,
+      vocabQuizAgg,
     ] = await Promise.all([
       this.prisma.pronunciationAttempt.aggregate({
         where: { userId },
@@ -142,7 +146,35 @@ export class DashboardService {
         orderBy: { createdAt: 'desc' },
       }),
       this.dailyQuota.getQuotaStatus(userId),
+      this.prisma.vocabularyWord.count({ where: { isActive: true } }),
+      this.prisma.userWordProgress.findMany({
+        where: { userId, word: { isActive: true } },
+        select: {
+          isFavorite: true,
+          memoryStatus: true,
+          needsReview: true,
+        },
+      }),
+      this.prisma.vocabularyQuizAttempt.aggregate({
+        where: { userId },
+        _count: { _all: true },
+        _avg: { scorePercent: true },
+      }),
     ]);
+
+    const masteredWords = userWordProgresses.filter(
+      (p) => p.memoryStatus === VocabularyMemoryStatus.MASTERED,
+    ).length;
+    const learningWords = userWordProgresses.filter(
+      (p) => p.memoryStatus === VocabularyMemoryStatus.LEARNING,
+    ).length;
+    const needsReviewCount = userWordProgresses.filter(
+      (p) => p.needsReview,
+    ).length;
+    const favoriteCount = userWordProgresses.filter((p) => p.isFavorite).length;
+    const quizCount = vocabQuizAgg._count._all;
+    const avgQuizScore =
+      quizCount > 0 ? round1(vocabQuizAgg._avg.scorePercent ?? 0) : null;
 
     const totalAttempts = agg._count._all;
     const uniqueDateKeys = Array.from(
@@ -170,6 +202,15 @@ export class DashboardService {
                 completeness: round1(agg._avg.completenessScore ?? 0),
               }
             : null,
+      },
+      vocabulary: {
+        totalWords: totalVocabularyWords,
+        masteredWords,
+        learningWords,
+        needsReviewCount,
+        favoriteCount,
+        quizCount,
+        avgQuizScore,
       },
       recentActivities: recentAttempts.map((item) => ({
         id: item.id,
