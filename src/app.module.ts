@@ -8,6 +8,7 @@ import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { HealthModule } from './health/health.module';
 import { AiTutorModule } from './modules/ai-tutor/ai-tutor.module';
+import { AdminModule } from './modules/admin/admin.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { GrammarModule } from './modules/grammar/grammar.module';
@@ -40,6 +41,7 @@ import { PrismaModule } from './prisma/prisma.module';
     LearningHistoryModule,
     VocabularyModule,
     GrammarModule,
+    AdminModule,
     DashboardModule,
   ],
   providers: [

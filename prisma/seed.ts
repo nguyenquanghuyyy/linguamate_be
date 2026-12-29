@@ -1,4 +1,5 @@
-import { Prisma, PrismaClient } from '@prisma/client';
+import * as argon2 from 'argon2';
+import { Prisma, PrismaClient, UserRole } from '@prisma/client';
 import { GRAMMAR_SEED } from './data/grammar.data';
 import { SAMPLE_SENTENCES_SEED } from './data/sample-sentences.data';
 import { VOCABULARY_SEED } from './data/vocabulary.data';
@@ -243,10 +244,52 @@ async function seedGrammar() {
   );
 }
 
+async function seedAdminFromEnv() {
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD?.trim();
+  const fullName =
+    process.env.ADMIN_FULL_NAME?.trim() || 'LinguaMate Administrator';
+
+  if (!email || !password) {
+    console.log(
+      'Skipping admin account seed (set ADMIN_EMAIL and ADMIN_PASSWORD in .env or run npm run admin:promote -- <email>).',
+    );
+    return;
+  }
+
+  if (password.length < 8) {
+    throw new Error('ADMIN_PASSWORD must be at least 8 characters long.');
+  }
+
+  const passwordHash = await argon2.hash(password, {
+    type: argon2.argon2id,
+    memoryCost: 65536,
+    timeCost: 3,
+    parallelism: 1,
+  });
+
+  await prisma.user.upsert({
+    where: { email },
+    update: {
+      role: UserRole.ADMIN,
+      fullName,
+    },
+    create: {
+      email,
+      passwordHash,
+      fullName,
+      role: UserRole.ADMIN,
+    },
+  });
+
+  console.log(`Admin account ready: ${email}`);
+}
+
 async function main() {
   await seedSampleSentences();
   await seedVocabulary();
   await seedGrammar();
+  await seedAdminFromEnv();
   console.log('All seeds completed successfully.');
 }
 
