@@ -57,17 +57,16 @@ Mở `.env` và kiểm tra/điền các biến chính:
 | `PORT` | Có | Cổng chạy API (mặc định `4000`) |
 | `CORS_ORIGIN` | Có | URL Frontend được phép gọi API (local: `http://localhost:3000`) |
 | `DATABASE_URL` | Có | Chuỗi kết nối PostgreSQL (`postgresql://postgres:postgres@localhost:5432/linguamate?schema=public`) |
-| `JWT_ACCESS_SECRET` | Có | Chuỗi bí mật ký Access Token (≥ 16 ký tự ở local, ≥ 32 ký tự ở production) |
-| `JWT_REFRESH_SECRET` | Có | Chuỗi bí mật ký Refresh Token (khác `JWT_ACCESS_SECRET`) |
-| `COOKIE_SECURE` | Có | `false` trên `http://localhost`, `true` trên HTTPS production |
-| `AZURE_SPEECH_KEY` | Khi chấm phát âm live | API Key từ Azure AI Speech (để trống nếu chỉ chạy local test các phân hệ khác) |
+| `JWT_ACCESS_SECRET` | Có | |
+| `JWT_REFRESH_SECRET` | Có | |
+| `COOKIE_SECURE` | Có | |
+| `AZURE_SPEECH_KEY` | Khi chấm phát âm live | API Key từ Azure AI Speech |
 | `AZURE_SPEECH_REGION` | Khi chấm phát âm live | Region của Azure Speech (ví dụ `southeastasia`, `eastus`) |
 | `GEMINI_API_KEY` | Khi dùng AI giải thích live | API Key từ Google AI Studio |
 | `DAILY_PRONUNCIATION_LIMIT` | Tùy chọn | Giới hạn lượt chấm phát âm/tài khoản/ngày (mặc định `20`) |
 | `DAILY_GEMINI_EXPLANATION_LIMIT` | Tùy chọn | Giới hạn lượt giải thích Gemini/tài khoản/ngày (mặc định `30`) |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Tùy chọn | Nếu điền, `npm run prisma:seed` tự tạo tài khoản `ADMIN` |
 
-> **Bảo mật:** Không bao giờ commit file `.env` lên GitHub.
 
 ### Bước 4: Tạo Prisma Client, chạy Migration và Seed dữ liệu
 ```powershell
@@ -75,16 +74,9 @@ npx prisma generate
 npx prisma migrate deploy
 npm run prisma:seed
 ```
-Lệnh `npm run prisma:seed` chạy an toàn nhiều lần (idempotent) và nạp sẵn:
-- **60 câu mẫu luyện phát âm** tiếng Anh Mỹ (`en-US`)
-- **4 chủ điểm → 8 chủ đề → 64 từ vựng** tiếng Anh Mỹ (`en-US`)
-- **4 nhóm → 12 bài học ngữ pháp + 48 bài tập** (Trắc nghiệm, Điền từ, Sửa lỗi)
-
----
-
 ## 4. Cách chạy ứng dụng
 
-### Chế độ phát triển (Development – tự reload khi sửa code)
+### Chế độ phát triển (Development)
 ```powershell
 npm run start:dev
 ```
@@ -102,7 +94,7 @@ Kiểm tra nhanh tình trạng máy chủ và kết nối PostgreSQL:
 npm run build
 npm run start:prod
 ```
-Hoặc chạy bằng `Dockerfile` có sẵn (đã tích hợp sẵn `ffmpeg` cho xử lý audio):
+Hoặc chạy bằng `Dockerfile` có sẵn:
 ```powershell
 docker build -t linguamate-api .
 docker run -p 4000:4000 --env-file .env linguamate-api
@@ -110,9 +102,9 @@ docker run -p 4000:4000 --env-file .env linguamate-api
 
 ---
 
-## 5. Kích hoạt tài khoản Quản trị viên (`ADMIN`)
+## 5. Kích hoạt tài khoản Quản trị viên trong giai đoạn phát triển (`ADMIN`)
 
-Không hardcode mật khẩu Admin trong mã nguồn. Bạn có 2 cách kích hoạt:
+bạn có 2 cách kích hoạt:
 
 1. **Cách 1 (Khuyên dùng – Nâng quyền tài khoản đã đăng ký trên web):**
    ```powershell
