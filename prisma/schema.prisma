@@ -47,6 +47,19 @@ enum VocabularyMemoryStatus {
   MASTERED
 }
 
+enum GrammarMasteryStatus {
+  NOT_STARTED
+  NEEDS_REVIEW
+  IN_PROGRESS
+  MASTERED
+}
+
+enum GrammarExerciseType {
+  MULTIPLE_CHOICE
+  FILL_BLANK
+  ERROR_CORRECTION
+}
+
 model User {
   id           String       @id @default(cuid())
   email        String       @unique
@@ -64,6 +77,8 @@ model User {
   learningActivities     LearningActivity[]
   wordProgresses         UserWordProgress[]
   vocabularyQuizAttempts VocabularyQuizAttempt[]
+  grammarProgresses      UserGrammarProgress[]
+  grammarAttempts        GrammarExerciseAttempt[]
 
   @@index([createdAt])
   @@map("users")
@@ -278,4 +293,110 @@ model VocabularyQuizAttempt {
 
   @@index([userId, createdAt])
   @@map("vocabulary_quiz_attempts")
+}
+
+model GrammarGroup {
+  id            String   @id @default(cuid())
+  code          String   @unique
+  nameEn        String   @map("name_en")
+  nameVi        String   @map("name_vi")
+  descriptionVi String   @map("description_vi")
+  sortOrder     Int      @default(0) @map("sort_order")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  lessons GrammarLesson[]
+
+  @@index([isActive, sortOrder])
+  @@map("grammar_groups")
+}
+
+model GrammarLesson {
+  id             String       @id @default(cuid())
+  groupId        String       @map("group_id")
+  code           String       @unique
+  titleEn        String       @map("title_en")
+  titleVi        String       @map("title_vi")
+  level          EnglishLevel
+  summaryVi      String       @map("summary_vi")
+  formulas       Json
+  usages         Json
+  commonMistakes Json         @map("common_mistakes")
+  sortOrder      Int          @default(0) @map("sort_order")
+  isActive       Boolean      @default(true) @map("is_active")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+
+  group          GrammarGroup             @relation(fields: [groupId], references: [id], onDelete: Restrict)
+  exercises      GrammarExercise[]
+  userProgresses UserGrammarProgress[]
+  attempts       GrammarExerciseAttempt[]
+
+  @@index([groupId, sortOrder])
+  @@index([isActive, level])
+  @@map("grammar_lessons")
+}
+
+model GrammarExercise {
+  id              String              @id @default(cuid())
+  lessonId        String              @map("lesson_id")
+  code            String              @unique
+  questionType    GrammarExerciseType @map("question_type")
+  promptVi        String              @map("prompt_vi")
+  sentenceEn      String              @map("sentence_en")
+  options         Json?
+  correctAnswer   String              @map("correct_answer")
+  acceptedAnswers Json                @map("accepted_answers")
+  explanationVi   String              @map("explanation_vi")
+  relatedRuleVi   String              @map("related_rule_vi")
+  extraExampleEn  String              @map("extra_example_en")
+  extraExampleVi  String              @map("extra_example_vi")
+  sortOrder       Int                 @default(0) @map("sort_order")
+  isActive        Boolean             @default(true) @map("is_active")
+  createdAt       DateTime            @default(now()) @map("created_at")
+  updatedAt       DateTime            @updatedAt @map("updated_at")
+
+  lesson GrammarLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId, sortOrder])
+  @@map("grammar_exercises")
+}
+
+model UserGrammarProgress {
+  id                 String               @id @default(cuid())
+  userId             String               @map("user_id")
+  lessonId           String               @map("lesson_id")
+  masteryStatus      GrammarMasteryStatus @default(NOT_STARTED) @map("mastery_status")
+  bestScorePercent   Float                @default(0) @map("best_score_percent")
+  latestScorePercent Float                @default(0) @map("latest_score_percent")
+  attemptsCount      Int                  @default(0) @map("attempts_count")
+  lastPracticedAt    DateTime?            @map("last_practiced_at")
+  createdAt          DateTime             @default(now()) @map("created_at")
+  updatedAt          DateTime             @updatedAt @map("updated_at")
+
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson GrammarLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, lessonId])
+  @@index([userId, masteryStatus])
+  @@map("user_grammar_progresses")
+}
+
+model GrammarExerciseAttempt {
+  id             String   @id @default(cuid())
+  userId         String   @map("user_id")
+  lessonId       String   @map("lesson_id")
+  totalQuestions Int      @map("total_questions")
+  correctAnswers Int      @map("correct_answers")
+  scorePercent   Float    @map("score_percent")
+  details        Json
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  user   User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  lesson GrammarLesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, lessonId, createdAt])
+  @@map("grammar_exercise_attempts")
 }

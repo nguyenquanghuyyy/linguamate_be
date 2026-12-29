@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { VocabularyMemoryStatus } from '@prisma/client';
+import { GrammarMasteryStatus, VocabularyMemoryStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DailyQuotaService } from '../pronunciation/daily-quota.service';
 import { isWordDueForReview } from '../vocabulary/srs.util';
@@ -93,6 +93,9 @@ export class DashboardService {
       totalVocabularyWords,
       userWordProgresses,
       vocabQuizAgg,
+      totalGrammarLessons,
+      userGrammarProgresses,
+      grammarAttemptAgg,
     ] = await Promise.all([
       this.prisma.pronunciationAttempt.aggregate({
         where: { userId },
@@ -163,6 +166,18 @@ export class DashboardService {
         _count: { _all: true },
         _avg: { scorePercent: true },
       }),
+      this.prisma.grammarLesson.count({ where: { isActive: true } }),
+      this.prisma.userGrammarProgress.findMany({
+        where: { userId, lesson: { isActive: true } },
+        select: {
+          masteryStatus: true,
+        },
+      }),
+      this.prisma.grammarExerciseAttempt.aggregate({
+        where: { userId },
+        _count: { _all: true },
+        _avg: { scorePercent: true },
+      }),
     ]);
 
     const now = new Date();
@@ -179,6 +194,21 @@ export class DashboardService {
     const quizCount = vocabQuizAgg._count._all;
     const avgQuizScore =
       quizCount > 0 ? round1(vocabQuizAgg._avg.scorePercent ?? 0) : null;
+
+    const masteredLessons = userGrammarProgresses.filter(
+      (g) => g.masteryStatus === GrammarMasteryStatus.MASTERED,
+    ).length;
+    const inProgressLessons = userGrammarProgresses.filter(
+      (g) => g.masteryStatus === GrammarMasteryStatus.IN_PROGRESS,
+    ).length;
+    const needsReviewLessons = userGrammarProgresses.filter(
+      (g) => g.masteryStatus === GrammarMasteryStatus.NEEDS_REVIEW,
+    ).length;
+    const grammarAttemptCount = grammarAttemptAgg._count._all;
+    const avgGrammarScore =
+      grammarAttemptCount > 0
+        ? round1(grammarAttemptAgg._avg.scorePercent ?? 0)
+        : null;
 
     const totalAttempts = agg._count._all;
     const uniqueDateKeys = Array.from(
@@ -215,6 +245,14 @@ export class DashboardService {
         favoriteCount,
         quizCount,
         avgQuizScore,
+      },
+      grammar: {
+        totalLessons: totalGrammarLessons,
+        masteredLessons,
+        inProgressLessons,
+        needsReviewLessons,
+        attemptCount: grammarAttemptCount,
+        avgScorePercent: avgGrammarScore,
       },
       recentActivities: recentAttempts.map((item) => ({
         id: item.id,

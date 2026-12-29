@@ -1,4 +1,5 @@
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
+import { GRAMMAR_SEED } from './data/grammar.data';
 import { SAMPLE_SENTENCES_SEED } from './data/sample-sentences.data';
 import { VOCABULARY_SEED } from './data/vocabulary.data';
 
@@ -133,9 +134,119 @@ async function seedVocabulary() {
   console.log(`Active vocabulary words: ${wordCount}`);
 }
 
+async function seedGrammar() {
+  console.log('Seeding grammar groups, lessons and exercises...');
+
+  for (const group of GRAMMAR_SEED) {
+    const savedGroup = await prisma.grammarGroup.upsert({
+      where: { code: group.code },
+      update: {
+        nameEn: group.nameEn,
+        nameVi: group.nameVi,
+        descriptionVi: group.descriptionVi,
+        sortOrder: group.sortOrder,
+        isActive: true,
+      },
+      create: {
+        code: group.code,
+        nameEn: group.nameEn,
+        nameVi: group.nameVi,
+        descriptionVi: group.descriptionVi,
+        sortOrder: group.sortOrder,
+        isActive: true,
+      },
+    });
+
+    for (const lesson of group.lessons) {
+      const savedLesson = await prisma.grammarLesson.upsert({
+        where: { code: lesson.code },
+        update: {
+          groupId: savedGroup.id,
+          titleEn: lesson.titleEn,
+          titleVi: lesson.titleVi,
+          level: lesson.level,
+          summaryVi: lesson.summaryVi,
+          formulas: lesson.formulas as unknown as Prisma.InputJsonValue,
+          usages: lesson.usages as unknown as Prisma.InputJsonValue,
+          commonMistakes:
+            lesson.commonMistakes as unknown as Prisma.InputJsonValue,
+          sortOrder: lesson.sortOrder,
+          isActive: true,
+        },
+        create: {
+          groupId: savedGroup.id,
+          code: lesson.code,
+          titleEn: lesson.titleEn,
+          titleVi: lesson.titleVi,
+          level: lesson.level,
+          summaryVi: lesson.summaryVi,
+          formulas: lesson.formulas as unknown as Prisma.InputJsonValue,
+          usages: lesson.usages as unknown as Prisma.InputJsonValue,
+          commonMistakes:
+            lesson.commonMistakes as unknown as Prisma.InputJsonValue,
+          sortOrder: lesson.sortOrder,
+          isActive: true,
+        },
+      });
+
+      for (const ex of lesson.exercises) {
+        await prisma.grammarExercise.upsert({
+          where: { code: ex.code },
+          update: {
+            lessonId: savedLesson.id,
+            questionType: ex.questionType,
+            promptVi: ex.promptVi,
+            sentenceEn: ex.sentenceEn,
+            options: ex.options
+              ? (ex.options as unknown as Prisma.InputJsonValue)
+              : Prisma.JsonNull,
+            correctAnswer: ex.correctAnswer,
+            acceptedAnswers:
+              ex.acceptedAnswers as unknown as Prisma.InputJsonValue,
+            explanationVi: ex.explanationVi,
+            relatedRuleVi: ex.relatedRuleVi,
+            extraExampleEn: ex.extraExampleEn,
+            extraExampleVi: ex.extraExampleVi,
+            sortOrder: ex.sortOrder,
+            isActive: true,
+          },
+          create: {
+            lessonId: savedLesson.id,
+            code: ex.code,
+            questionType: ex.questionType,
+            promptVi: ex.promptVi,
+            sentenceEn: ex.sentenceEn,
+            options: ex.options
+              ? (ex.options as unknown as Prisma.InputJsonValue)
+              : Prisma.JsonNull,
+            correctAnswer: ex.correctAnswer,
+            acceptedAnswers:
+              ex.acceptedAnswers as unknown as Prisma.InputJsonValue,
+            explanationVi: ex.explanationVi,
+            relatedRuleVi: ex.relatedRuleVi,
+            extraExampleEn: ex.extraExampleEn,
+            extraExampleVi: ex.extraExampleVi,
+            sortOrder: ex.sortOrder,
+            isActive: true,
+          },
+        });
+      }
+    }
+  }
+
+  const [lessonCount, exerciseCount] = await Promise.all([
+    prisma.grammarLesson.count({ where: { isActive: true } }),
+    prisma.grammarExercise.count({ where: { isActive: true } }),
+  ]);
+  console.log(
+    `Active grammar lessons: ${lessonCount}, exercises: ${exerciseCount}`,
+  );
+}
+
 async function main() {
   await seedSampleSentences();
   await seedVocabulary();
+  await seedGrammar();
   console.log('All seeds completed successfully.');
 }
 
