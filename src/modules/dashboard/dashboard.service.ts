@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { GrammarMasteryStatus, VocabularyMemoryStatus } from '@prisma/client';
+import {
+  ConversationSessionStatus,
+  GrammarMasteryStatus,
+  VocabularyMemoryStatus,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DailyQuotaService } from '../pronunciation/daily-quota.service';
 import { isWordDueForReview } from '../vocabulary/srs.util';
@@ -96,6 +100,8 @@ export class DashboardService {
       totalGrammarLessons,
       userGrammarProgresses,
       grammarAttemptAgg,
+      conversationAgg,
+      completedConversations,
     ] = await Promise.all([
       this.prisma.pronunciationAttempt.aggregate({
         where: { userId },
@@ -178,6 +184,17 @@ export class DashboardService {
         _count: { _all: true },
         _avg: { scorePercent: true },
       }),
+      this.prisma.voiceConversationSession.aggregate({
+        where: { userId },
+        _count: { _all: true },
+        _sum: {
+          turnCount: true,
+          totalDurationSeconds: true,
+        },
+      }),
+      this.prisma.voiceConversationSession.count({
+        where: { userId, status: ConversationSessionStatus.ENDED },
+      }),
     ]);
 
     const now = new Date();
@@ -253,6 +270,14 @@ export class DashboardService {
         needsReviewLessons,
         attemptCount: grammarAttemptCount,
         avgScorePercent: avgGrammarScore,
+      },
+      voiceConversation: {
+        totalSessions: conversationAgg._count._all,
+        completedSessions: completedConversations,
+        totalTurns: conversationAgg._sum.turnCount ?? 0,
+        totalDurationSeconds: round1(
+          conversationAgg._sum.totalDurationSeconds ?? 0,
+        ),
       },
       recentActivities: recentAttempts.map((item) => ({
         id: item.id,

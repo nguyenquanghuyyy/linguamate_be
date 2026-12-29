@@ -22,6 +22,6 @@ import {
       useClass: AzureSpeechRestProvider,
     },
   ],
-  exports: [PronunciationService, DailyQuotaService],
+  exports: [PronunciationService, DailyQuotaService, AudioNormalizerService],
 })
 export class PronunciationModule {}

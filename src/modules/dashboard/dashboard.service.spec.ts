@@ -33,6 +33,10 @@ describe('DashboardService', () => {
     grammarExerciseAttempt: {
       aggregate: jest.Mock;
     };
+    voiceConversationSession: {
+      aggregate: jest.Mock;
+      count: jest.Mock;
+    };
   };
   let dailyQuota: {
     getQuotaStatus: jest.Mock;
@@ -90,6 +94,13 @@ describe('DashboardService', () => {
           _count: { _all: 2 },
           _avg: { scorePercent: 75 },
         }),
+      },
+      voiceConversationSession: {
+        aggregate: jest.fn().mockResolvedValue({
+          _count: { _all: 3 },
+          _sum: { turnCount: 9, totalDurationSeconds: 124.5 },
+        }),
+        count: jest.fn().mockResolvedValue(2),
       },
     };
     dailyQuota = {
@@ -161,6 +172,12 @@ describe('DashboardService', () => {
       accuracy: 82,
       fluency: 86.5,
       completeness: 95,
+    });
+    expect(overview.voiceConversation).toEqual({
+      totalSessions: 3,
+      completedSessions: 2,
+      totalTurns: 9,
+      totalDurationSeconds: 124.5,
     });
   });
 

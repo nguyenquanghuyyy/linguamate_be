@@ -15,8 +15,10 @@ export interface ValidatedEnv {
   PRONUNCIATION_PROBLEM_THRESHOLD: number;
   GEMINI_API_KEY: string;
   GEMINI_MODEL: string;
+  GEMINI_LIVE_MODEL: string;
   GEMINI_ENDPOINT: string;
   GEMINI_TIMEOUT_MS: number;
+  GEMINI_LIVE_TIMEOUT_MS: number;
   DAILY_PRONUNCIATION_LIMIT: number;
   DAILY_GEMINI_EXPLANATION_LIMIT: number;
   MAX_AUDIO_UPLOAD_BYTES: number;
@@ -92,6 +94,13 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
     1000,
     45000,
   );
+  const geminiLiveTimeoutMs = parsePositiveInt(
+    config.GEMINI_LIVE_TIMEOUT_MS,
+    20000,
+    'GEMINI_LIVE_TIMEOUT_MS',
+    1000,
+    60000,
+  );
   const dailyPronLimit = parsePositiveInt(
     config.DAILY_PRONUNCIATION_LIMIT,
     20,
@@ -147,8 +156,12 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
     GEMINI_MODEL:
       String(config.GEMINI_MODEL ?? 'gemini-3.5-flash-lite').trim() ||
       'gemini-3.5-flash-lite',
+    GEMINI_LIVE_MODEL:
+      String(config.GEMINI_LIVE_MODEL ?? 'models/gemini-3.8-live').trim() ||
+      'models/gemini-3.8-live',
     GEMINI_ENDPOINT: String(config.GEMINI_ENDPOINT ?? '').trim(),
     GEMINI_TIMEOUT_MS: geminiTimeoutMs,
+    GEMINI_LIVE_TIMEOUT_MS: geminiLiveTimeoutMs,
     DAILY_PRONUNCIATION_LIMIT: dailyPronLimit,
     DAILY_GEMINI_EXPLANATION_LIMIT: dailyGeminiLimit,
     MAX_AUDIO_UPLOAD_BYTES: maxAudioBytes,

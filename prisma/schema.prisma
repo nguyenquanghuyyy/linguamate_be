@@ -60,6 +60,32 @@ enum GrammarExerciseType {
   ERROR_CORRECTION
 }
 
+enum AiTutorCategory {
+  VOCABULARY
+  GRAMMAR
+  EXPRESSION
+  GENERAL
+}
+
+enum MessageRole {
+  USER
+  ASSISTANT
+}
+
+enum ConversationTopic {
+  DAILY_LIFE
+  TRAVEL
+  WORK_OFFICE
+  FOOD_RESTAURANT
+  SHOPPING
+  JOB_INTERVIEW
+}
+
+enum ConversationSessionStatus {
+  ACTIVE
+  ENDED
+}
+
 model User {
   id           String       @id @default(cuid())
   email        String       @unique
@@ -79,6 +105,8 @@ model User {
   vocabularyQuizAttempts VocabularyQuizAttempt[]
   grammarProgresses      UserGrammarProgress[]
   grammarAttempts        GrammarExerciseAttempt[]
+  aiTutorThreads         AiTutorThread[]
+  conversationSessions   VoiceConversationSession[]
 
   @@index([createdAt])
   @@map("users")
@@ -399,4 +427,71 @@ model GrammarExerciseAttempt {
   @@index([userId, createdAt])
   @@index([userId, lessonId, createdAt])
   @@map("grammar_exercise_attempts")
+}
+
+model AiTutorThread {
+  id        String          @id @default(cuid())
+  userId    String          @map("user_id")
+  title     String
+  category  AiTutorCategory @default(GENERAL)
+  createdAt DateTime        @default(now()) @map("created_at")
+  updatedAt DateTime        @updatedAt @map("updated_at")
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AiTutorMessage[]
+
+  @@index([userId, updatedAt])
+  @@map("ai_tutor_threads")
+}
+
+model AiTutorMessage {
+  id        String      @id @default(cuid())
+  threadId  String      @map("thread_id")
+  role      MessageRole
+  content   String
+  createdAt DateTime    @default(now()) @map("created_at")
+
+  thread AiTutorThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@map("ai_tutor_messages")
+}
+
+model VoiceConversationSession {
+  id                   String                    @id @default(cuid())
+  userId               String                    @map("user_id")
+  topic                ConversationTopic
+  scenarioCode         String                    @map("scenario_code")
+  scenarioTitleVi      String                    @map("scenario_title_vi")
+  aiRoleVi             String                    @map("ai_role_vi")
+  level                EnglishLevel
+  status               ConversationSessionStatus @default(ACTIVE)
+  turnCount            Int                       @default(0) @map("turn_count")
+  totalDurationSeconds Float                     @default(0) @map("total_duration_seconds")
+  summaryVi            String?                   @map("summary_vi")
+  startedAt            DateTime                  @default(now()) @map("started_at")
+  endedAt              DateTime?                 @map("ended_at")
+  updatedAt            DateTime                  @updatedAt @map("updated_at")
+
+  user     User                       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages VoiceConversationMessage[]
+
+  @@index([userId, startedAt])
+  @@index([userId, status])
+  @@map("voice_conversation_sessions")
+}
+
+model VoiceConversationMessage {
+  id              String      @id @default(cuid())
+  sessionId       String      @map("session_id")
+  role            MessageRole
+  transcript      String
+  durationSeconds Float       @default(0) @map("duration_seconds")
+  suggestionJson  Json?       @map("suggestion_json")
+  createdAt       DateTime    @default(now()) @map("created_at")
+
+  session VoiceConversationSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@map("voice_conversation_messages")
 }
