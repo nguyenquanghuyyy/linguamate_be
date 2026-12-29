@@ -167,11 +167,19 @@ describe('Vocabulary Learning & 8-Level SRS Integration (e2e)', () => {
     expect(srsSummary.body.levels[1].dueCount).toBe(1);
     expect(srsSummary.body.dueTotal).toBe(1);
 
-    // Verify 80/20 SRS session puts due word1 FIRST, then fills remaining slots with new words
+    // Verify 80/20 SRS session puts due word1 FIRST, then fills remaining slots with new words, and supports 0..50 limits
+    const srsZero = await agentA
+      .get('/api/vocabulary/srs/session?limit=0')
+      .expect(200);
+    expect(srsZero.body.items).toHaveLength(0);
+
+    await agentA.get('/api/vocabulary/srs/session?limit=51').expect(400);
+
     const srsSession = await agentA
       .get('/api/vocabulary/srs/session?limit=5')
       .expect(200);
     expect(srsSession.body.items).toHaveLength(5);
+    expect(srsSession.body.distractorPool.length).toBeGreaterThanOrEqual(60);
     expect(srsSession.body.items[0].id).toBe(word1.id);
     expect(srsSession.body.stats.dueIncluded).toBe(1);
     expect(srsSession.body.stats.newIncluded).toBe(4);

@@ -58,9 +58,9 @@ export class QueryVocabularyWordsDto {
 export class QuerySrsSessionDto {
   @IsOptional()
   @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(30)
+  @IsInt({ message: 'Số từ ôn tập phải là số nguyên từ 0 đến 50.' })
+  @Min(0, { message: 'Số từ ôn tập tối thiểu là 0.' })
+  @Max(50, { message: 'Số từ ôn tập tối đa là 50 từ mỗi phiên.' })
   limit?: number = 10;
 
   @IsOptional()

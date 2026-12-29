@@ -160,6 +160,19 @@ export class VocabularyService {
     const limit = query.limit ?? 10;
     const now = new Date();
 
+    if (limit <= 0) {
+      return {
+        items: [],
+        distractorPool: [],
+        stats: {
+          total: 0,
+          dueIncluded: 0,
+          newIncluded: 0,
+          srsLevelFilter: query.srsLevel ?? null,
+        },
+      };
+    }
+
     const allWords = await this.prisma.vocabularyWord.findMany({
       where: { isActive: true },
       orderBy: [{ topic: { sortOrder: 'asc' } }, { sortOrder: 'asc' }],
@@ -182,6 +195,14 @@ export class VocabularyService {
         },
       },
     });
+
+    const distractorPool = allWords.map((w) => ({
+      id: w.id,
+      word: w.word,
+      phoneticIpa: w.phoneticIpa,
+      partOfSpeech: w.partOfSpeech,
+      meaningVi: w.meaningVi,
+    }));
 
     const mapped = allWords.map((w) => ({
       id: w.id,
@@ -214,6 +235,7 @@ export class VocabularyService {
 
       return {
         items: inLevel,
+        distractorPool,
         stats: {
           total: inLevel.length,
           dueIncluded: inLevel.filter((i) => i.progress.isDue).length,
@@ -262,6 +284,7 @@ export class VocabularyService {
 
     return {
       items,
+      distractorPool,
       stats: {
         total: items.length,
         dueIncluded: pickedDue.length,
