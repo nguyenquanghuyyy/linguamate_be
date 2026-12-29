@@ -531,6 +531,7 @@ export class AdminService {
     const exercise = await this.prisma.grammarExercise.update({
       where: { id },
       data: {
+        lessonId: dto.lessonId,
         questionType: dto.questionType,
         promptVi: dto.promptVi?.trim(),
         sentenceEn: dto.sentenceEn?.trim(),

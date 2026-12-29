@@ -149,6 +149,10 @@ describe('Admin Content Management & RBAC Integration (e2e)', () => {
       })
       .expect(201);
     await adminAgent
+      .patch(`/api/admin/vocabulary/words/${createdWord.body.word.id}`)
+      .send({ meaningVi: 'kiên cường, dẻo dai' })
+      .expect(200);
+    await adminAgent
       .delete(`/api/admin/vocabulary/words/${createdWord.body.word.id}`)
       .expect(200);
 
@@ -172,6 +176,10 @@ describe('Admin Content Management & RBAC Integration (e2e)', () => {
         extraExampleVi: 'Cô ấy cố gắng chăm chỉ.',
       })
       .expect(201);
+    await adminAgent
+      .patch(`/api/admin/grammar/exercises/${createdEx.body.exercise.id}`)
+      .send({ promptVi: 'Điền dạng đúng của động từ:' })
+      .expect(200);
     await adminAgent
       .delete(`/api/admin/grammar/exercises/${createdEx.body.exercise.id}`)
       .expect(200);

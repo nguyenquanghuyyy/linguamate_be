@@ -604,6 +604,12 @@ export class CreateGrammarExerciseDto {
 
 export class UpdateGrammarExerciseDto {
   @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(64)
+  lessonId?: string;
+
+  @IsOptional()
   @IsEnum(GrammarExerciseType)
   questionType?: GrammarExerciseType;
 
