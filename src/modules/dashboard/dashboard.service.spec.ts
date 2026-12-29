@@ -45,8 +45,20 @@ describe('DashboardService', () => {
       },
       userWordProgress: {
         findMany: jest.fn().mockResolvedValue([
-          { isFavorite: true, memoryStatus: 'MASTERED', needsReview: false },
-          { isFavorite: false, memoryStatus: 'LEARNING', needsReview: true },
+          {
+            isFavorite: true,
+            memoryStatus: 'MASTERED',
+            srsLevel: 5,
+            nextReviewAt: new Date(Date.now() + 86400000),
+            needsReview: false,
+          },
+          {
+            isFavorite: false,
+            memoryStatus: 'LEARNING',
+            srsLevel: 1,
+            nextReviewAt: new Date(Date.now() - 60000),
+            needsReview: true,
+          },
         ]),
       },
       vocabularyQuizAttempt: {

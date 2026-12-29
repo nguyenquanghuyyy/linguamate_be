@@ -10,9 +10,11 @@ describe('VocabularyService', () => {
     vocabularyWord: {
       findFirst: jest.Mock;
       findMany: jest.Mock;
+      count: jest.Mock;
     };
     userWordProgress: {
       findUnique: jest.Mock;
+      findMany: jest.Mock;
       upsert: jest.Mock;
     };
     vocabularyQuizAttempt: {
@@ -29,9 +31,11 @@ describe('VocabularyService', () => {
       vocabularyWord: {
         findFirst: jest.fn(),
         findMany: jest.fn(),
+        count: jest.fn(),
       },
       userWordProgress: {
         findUnique: jest.fn(),
+        findMany: jest.fn(),
         upsert: jest.fn(),
       },
       vocabularyQuizAttempt: {
@@ -54,18 +58,22 @@ describe('VocabularyService', () => {
     ).rejects.toThrow(NotFoundException);
   });
 
-  it('marks word as needing review when flashcard is not remembered (VOC-05 & VOC-07)', async () => {
+  it('resets word to SRS Level 1 (2 phút) and flags review when flashcard is not remembered', async () => {
     prisma.vocabularyWord.findFirst.mockResolvedValue({
       id: 'w-1',
       code: 'WORD-001',
       word: 'schedule',
       topicId: 't-1',
     });
+    prisma.userWordProgress.findUnique.mockResolvedValue({ srsLevel: 3 });
+    const nextReviewAt = new Date(Date.now() + 2 * 60 * 1000);
     prisma.userWordProgress.upsert.mockResolvedValue({
       isFavorite: false,
       memoryStatus: VocabularyMemoryStatus.LEARNING,
+      srsLevel: 1,
+      nextReviewAt,
       needsReview: true,
-      correctCount: 0,
+      correctCount: 2,
       incorrectCount: 1,
       lastReviewedAt: new Date(),
     });
@@ -74,12 +82,46 @@ describe('VocabularyService', () => {
       remembered: false,
     });
 
+    expect(res.transition.previousLevel).toBe(3);
+    expect(res.transition.nextLevel).toBe(1);
+    expect(res.transition.intervalLabelVi).toBe('2 phút');
+    expect(res.progress.srsLevel).toBe(1);
     expect(res.progress.needsReview).toBe(true);
-    expect(res.progress.memoryStatus).toBe(VocabularyMemoryStatus.LEARNING);
     expect(prisma.learningActivity.create).toHaveBeenCalledTimes(1);
   });
 
-  it('grades quiz answers accurately and flags wrong words for review (VOC-06 & VOC-07)', async () => {
+  it('promotes SRS level on remembered flashcard (Level 4 -> Level 5 Vững vàng / 3 ngày)', async () => {
+    prisma.vocabularyWord.findFirst.mockResolvedValue({
+      id: 'w-1',
+      code: 'WORD-001',
+      word: 'schedule',
+      topicId: 't-1',
+    });
+    prisma.userWordProgress.findUnique.mockResolvedValue({ srsLevel: 4 });
+    const nextReviewAt = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    prisma.userWordProgress.upsert.mockResolvedValue({
+      isFavorite: false,
+      memoryStatus: VocabularyMemoryStatus.MASTERED,
+      srsLevel: 5,
+      nextReviewAt,
+      needsReview: false,
+      correctCount: 5,
+      incorrectCount: 0,
+      lastReviewedAt: new Date(),
+    });
+
+    const res = await service.recordFlashcardReview('user-1', 'w-1', {
+      remembered: true,
+    });
+
+    expect(res.transition.previousLevel).toBe(4);
+    expect(res.transition.nextLevel).toBe(5);
+    expect(res.transition.levelNameVi).toBe('Vững vàng');
+    expect(res.transition.intervalLabelVi).toBe('3 ngày');
+    expect(res.progress.memoryStatus).toBe(VocabularyMemoryStatus.MASTERED);
+  });
+
+  it('grades quiz answers accurately and computes SRS level transitions for each word', async () => {
     prisma.vocabularyWord.findMany.mockResolvedValue([
       {
         id: 'w-1',
@@ -101,6 +143,10 @@ describe('VocabularyService', () => {
         exampleEn: 'Meet the deadline.',
         exampleVi: 'Kịp hạn chót.',
       },
+    ]);
+    prisma.userWordProgress.findMany.mockResolvedValue([
+      { wordId: 'w-1', srsLevel: 1 },
+      { wordId: 'w-2', srsLevel: 4 },
     ]);
     prisma.userWordProgress.upsert.mockResolvedValue({});
     prisma.vocabularyQuizAttempt.create.mockResolvedValue({
@@ -126,8 +172,20 @@ describe('VocabularyService', () => {
     expect(res.totalQuestions).toBe(2);
     expect(res.correctAnswers).toBe(1);
     expect(res.scorePercent).toBe(50);
-    expect(res.results[0].isCorrect).toBe(true);
-    expect(res.results[1].isCorrect).toBe(false);
+    expect(res.results[0]).toMatchObject({
+      isCorrect: true,
+      previousSrsLevel: 1,
+      nextSrsLevel: 2,
+      srsLevelNameVi: 'Làm quen',
+      nextIntervalLabelVi: '15 phút',
+    });
+    expect(res.results[1]).toMatchObject({
+      isCorrect: false,
+      previousSrsLevel: 4,
+      nextSrsLevel: 1,
+      srsLevelNameVi: 'Mới học',
+      nextIntervalLabelVi: '2 phút',
+    });
     expect(prisma.userWordProgress.upsert).toHaveBeenCalledTimes(2);
   });
 });

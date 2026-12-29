@@ -15,6 +15,7 @@ import {
 import {
   FlashcardReviewDto,
   GenerateQuizDto,
+  QuerySrsSessionDto,
   QueryVocabularyWordsDto,
   SubmitQuizDto,
   ToggleFavoriteDto,
@@ -24,6 +25,19 @@ import { VocabularyService } from './vocabulary.service';
 @Controller('vocabulary')
 export class VocabularyController {
   constructor(private readonly vocabularyService: VocabularyService) {}
+
+  @Get('srs/summary')
+  async getSrsSummary(@CurrentUser() user: AuthenticatedUser) {
+    return this.vocabularyService.getSrsSummary(user.userId);
+  }
+
+  @Get('srs/session')
+  async getSrsSession(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: QuerySrsSessionDto,
+  ) {
+    return this.vocabularyService.getSrsSession(user.userId, query);
+  }
 
   @Get('categories')
   async getCategories(@CurrentUser() user: AuthenticatedUser) {

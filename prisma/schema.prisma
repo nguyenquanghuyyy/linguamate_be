@@ -241,6 +241,8 @@ model UserWordProgress {
   wordId         String                 @map("word_id")
   isFavorite     Boolean                @default(false) @map("is_favorite")
   memoryStatus   VocabularyMemoryStatus @default(NEW) @map("memory_status")
+  srsLevel       Int                    @default(0) @map("srs_level")
+  nextReviewAt   DateTime?              @map("next_review_at")
   needsReview    Boolean                @default(false) @map("needs_review")
   correctCount   Int                    @default(0) @map("correct_count")
   incorrectCount Int                    @default(0) @map("incorrect_count")
@@ -255,6 +257,8 @@ model UserWordProgress {
   @@index([userId, isFavorite])
   @@index([userId, needsReview])
   @@index([userId, memoryStatus])
+  @@index([userId, srsLevel])
+  @@index([userId, nextReviewAt])
   @@map("user_word_progresses")
 }
 

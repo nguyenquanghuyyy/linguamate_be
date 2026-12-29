@@ -19,6 +19,7 @@ export enum VocabularyQuizSource {
   TOPIC = 'TOPIC',
   FAVORITES = 'FAVORITES',
   REVIEW = 'REVIEW',
+  SRS = 'SRS',
 }
 
 export enum VocabularyQuestionType {
@@ -42,9 +43,32 @@ export class QueryVocabularyWordsDto {
   reviewOnly?: string;
 
   @IsOptional()
+  @Type(() => Number)
+  @IsInt({ message: 'Cấp độ SRS phải là số nguyên từ 1 đến 8.' })
+  @Min(1)
+  @Max(8)
+  srsLevel?: number;
+
+  @IsOptional()
   @IsString()
   @MaxLength(100)
   search?: string;
+}
+
+export class QuerySrsSessionDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(30)
+  limit?: number = 10;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(8)
+  srsLevel?: number;
 }
 
 export class ToggleFavoriteDto {
@@ -61,7 +85,7 @@ export class FlashcardReviewDto {
 export class GenerateQuizDto {
   @IsOptional()
   @IsEnum(VocabularyQuizSource, {
-    message: 'Nguồn câu hỏi phải là TOPIC, FAVORITES hoặc REVIEW.',
+    message: 'Nguồn câu hỏi phải là TOPIC, FAVORITES, REVIEW hoặc SRS.',
   })
   source?: VocabularyQuizSource = VocabularyQuizSource.TOPIC;
 
@@ -69,6 +93,13 @@ export class GenerateQuizDto {
   @IsString()
   @MaxLength(64)
   topicId?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(8)
+  srsLevel?: number;
 
   @IsOptional()
   @Type(() => Number)

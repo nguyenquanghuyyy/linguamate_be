@@ -12,12 +12,19 @@ import { PrismaService } from '../../prisma/prisma.service';
 import {
   FlashcardReviewDto,
   GenerateQuizDto,
+  QuerySrsSessionDto,
   QueryVocabularyWordsDto,
   SubmitQuizDto,
   ToggleFavoriteDto,
   VocabularyQuestionType,
   VocabularyQuizSource,
 } from './dto/vocabulary.dto';
+import {
+  computeNextSrsState,
+  getSrsLevelDefinition,
+  isWordDueForReview,
+  SRS_LEVEL_DEFINITIONS,
+} from './srs.util';
 
 function shuffleArray<T>(arr: T[]): T[] {
   const copy = [...arr];
@@ -37,14 +44,238 @@ function maskWordInExample(exampleEn: string, word: string): string {
   return exampleEn.replace(new RegExp(escaped, 'gi'), '______');
 }
 
+interface RawUserProgress {
+  isFavorite: boolean;
+  memoryStatus: VocabularyMemoryStatus;
+  srsLevel: number;
+  nextReviewAt: Date | null;
+  needsReview: boolean;
+  correctCount: number;
+  incorrectCount: number;
+  lastReviewedAt: Date | null;
+}
+
 @Injectable()
 export class VocabularyService {
   constructor(private readonly prisma: PrismaService) {}
 
+  private formatProgress(prog: RawUserProgress | undefined, now = new Date()) {
+    const srsLevel = prog?.srsLevel ?? 0;
+    const def = getSrsLevelDefinition(srsLevel);
+    const nextReviewAt = prog?.nextReviewAt ?? null;
+    const isDue = isWordDueForReview(srsLevel, nextReviewAt, now);
+
+    return {
+      isFavorite: prog?.isFavorite ?? false,
+      memoryStatus: prog?.memoryStatus ?? VocabularyMemoryStatus.NEW,
+      srsLevel,
+      srsLevelNameVi: def ? def.nameVi : 'Chưa học',
+      srsIntervalLabelVi: def ? def.intervalLabelVi : null,
+      nextReviewAt,
+      isDue,
+      needsReview: isDue || Boolean(prog?.needsReview),
+      correctCount: prog?.correctCount ?? 0,
+      incorrectCount: prog?.incorrectCount ?? 0,
+      lastReviewedAt: prog?.lastReviewedAt ?? null,
+    };
+  }
+
   /**
-   * VOC-01 & VOC-07: Duyệt cây Chủ điểm -> Chủ đề kèm số lượng từ và tiến độ cá nhân.
+   * Bảng Spaced Repetition 8 bậc (Cấp 1: 2 phút -> Cấp 8: 2 tháng) cho tài khoản hiện tại.
+   */
+  async getSrsSummary(userId: string) {
+    const now = new Date();
+    const [totalWords, progresses] = await Promise.all([
+      this.prisma.vocabularyWord.count({ where: { isActive: true } }),
+      this.prisma.userWordProgress.findMany({
+        where: {
+          userId,
+          srsLevel: { gte: 1 },
+          word: { isActive: true },
+        },
+        select: {
+          srsLevel: true,
+          nextReviewAt: true,
+        },
+      }),
+    ]);
+
+    const levelCounts = new Map<number, { count: number; dueCount: number }>();
+    for (const def of SRS_LEVEL_DEFINITIONS) {
+      levelCounts.set(def.level, { count: 0, dueCount: 0 });
+    }
+
+    let dueTotal = 0;
+    let nextUpcomingReviewAt: Date | null = null;
+
+    for (const p of progresses) {
+      const bucket = levelCounts.get(p.srsLevel);
+      if (!bucket) continue;
+      bucket.count += 1;
+
+      if (isWordDueForReview(p.srsLevel, p.nextReviewAt, now)) {
+        bucket.dueCount += 1;
+        dueTotal += 1;
+      } else if (
+        p.nextReviewAt &&
+        (!nextUpcomingReviewAt ||
+          p.nextReviewAt.getTime() < nextUpcomingReviewAt.getTime())
+      ) {
+        nextUpcomingReviewAt = p.nextReviewAt;
+      }
+    }
+
+    const levels = SRS_LEVEL_DEFINITIONS.map((def) => {
+      const stat = levelCounts.get(def.level) ?? { count: 0, dueCount: 0 };
+      return {
+        level: def.level,
+        nameVi: def.nameVi,
+        intervalMinutes: def.intervalMinutes,
+        intervalLabelVi: def.intervalLabelVi,
+        count: stat.count,
+        dueCount: stat.dueCount,
+      };
+    });
+
+    const learnedTotal = progresses.length;
+    const newWordsCount = Math.max(0, totalWords - learnedTotal);
+
+    return {
+      totalWords,
+      learnedTotal,
+      newWordsCount,
+      dueTotal,
+      nextUpcomingReviewAt,
+      ratioNote: 'Ôn trước, học mới sau (≈ 80% ôn / 20% học mới)',
+      levels,
+    };
+  }
+
+  /**
+   * Phiên ôn tập ngắt quãng (Spaced Repetition):
+   * - Nếu chọn 1 bậc cụ thể (srsLevel = 1..8): lấy các từ thuộc bậc đó (ưu tiên từ đến hạn trước).
+   * - Nếu bấm "ÔN TẬP NGAY!" (không lọc bậc): trộn ≈ 80% từ đến hạn ôn tập + 20% từ mới.
+   */
+  async getSrsSession(userId: string, query: QuerySrsSessionDto) {
+    const limit = query.limit ?? 10;
+    const now = new Date();
+
+    const allWords = await this.prisma.vocabularyWord.findMany({
+      where: { isActive: true },
+      orderBy: [{ topic: { sortOrder: 'asc' } }, { sortOrder: 'asc' }],
+      include: {
+        topic: {
+          select: {
+            id: true,
+            code: true,
+            nameEn: true,
+            nameVi: true,
+            level: true,
+            category: {
+              select: { id: true, code: true, nameEn: true, nameVi: true },
+            },
+          },
+        },
+        userProgresses: {
+          where: { userId },
+          take: 1,
+        },
+      },
+    });
+
+    const mapped = allWords.map((w) => ({
+      id: w.id,
+      code: w.code,
+      topicId: w.topicId,
+      word: w.word,
+      phoneticIpa: w.phoneticIpa,
+      partOfSpeech: w.partOfSpeech,
+      meaningVi: w.meaningVi,
+      explanationVi: w.explanationVi,
+      exampleEn: w.exampleEn,
+      exampleVi: w.exampleVi,
+      audioUrl: w.audioUrl,
+      topic: w.topic,
+      progress: this.formatProgress(w.userProgresses[0], now),
+    }));
+
+    if (query.srsLevel !== undefined) {
+      const inLevel = mapped
+        .filter((w) => w.progress.srsLevel === query.srsLevel)
+        .sort((a, b) => {
+          if (a.progress.isDue !== b.progress.isDue) {
+            return a.progress.isDue ? -1 : 1;
+          }
+          const aTime = a.progress.nextReviewAt?.getTime() ?? 0;
+          const bTime = b.progress.nextReviewAt?.getTime() ?? 0;
+          return aTime - bTime;
+        })
+        .slice(0, limit);
+
+      return {
+        items: inLevel,
+        stats: {
+          total: inLevel.length,
+          dueIncluded: inLevel.filter((i) => i.progress.isDue).length,
+          newIncluded: 0,
+          srsLevelFilter: query.srsLevel,
+        },
+      };
+    }
+
+    // Chế độ mặc định: ≈ 80% ôn tập đến hạn + ≈ 20% học từ mới
+    const dueWords = mapped
+      .filter((w) => w.progress.isDue)
+      .sort((a, b) => {
+        if (a.progress.srsLevel !== b.progress.srsLevel) {
+          return a.progress.srsLevel - b.progress.srsLevel;
+        }
+        const aTime = a.progress.nextReviewAt?.getTime() ?? 0;
+        const bTime = b.progress.nextReviewAt?.getTime() ?? 0;
+        return aTime - bTime;
+      });
+
+    const newWords = mapped.filter((w) => w.progress.srsLevel === 0);
+
+    const reviewTarget = Math.round(limit * 0.8);
+    const newTarget = limit - reviewTarget;
+
+    const pickedDue = dueWords.slice(0, reviewTarget);
+    const pickedNew = newWords.slice(0, newTarget);
+
+    // Bù đủ số lượng phiên học nếu một trong hai nhóm ít hơn chỉ tiêu
+    const remainingSlots = limit - (pickedDue.length + pickedNew.length);
+    if (remainingSlots > 0) {
+      if (dueWords.length > pickedDue.length) {
+        pickedDue.push(
+          ...dueWords.slice(pickedDue.length, pickedDue.length + remainingSlots),
+        );
+      } else if (newWords.length > pickedNew.length) {
+        pickedNew.push(
+          ...newWords.slice(pickedNew.length, pickedNew.length + remainingSlots),
+        );
+      }
+    }
+
+    // Ôn trước, học mới sau
+    const items = [...pickedDue, ...pickedNew];
+
+    return {
+      items,
+      stats: {
+        total: items.length,
+        dueIncluded: pickedDue.length,
+        newIncluded: pickedNew.length,
+        srsLevelFilter: null,
+      },
+    };
+  }
+
+  /**
+   * VOC-01 & VOC-07: Duyệt cây Chủ điểm -> Chủ đề kèm số lượng từ và tiến độ SRS cá nhân.
    */
   async getCategoriesAndOverview(userId: string) {
+    const now = new Date();
     const [categories, userProgresses, totalWords] = await Promise.all([
       this.prisma.vocabularyCategory.findMany({
         where: { isActive: true },
@@ -81,6 +312,8 @@ export class VocabularyService {
           wordId: true,
           isFavorite: true,
           memoryStatus: true,
+          srsLevel: true,
+          nextReviewAt: true,
           needsReview: true,
         },
       }),
@@ -97,7 +330,9 @@ export class VocabularyService {
     for (const p of userProgresses) {
       if (p.memoryStatus === VocabularyMemoryStatus.MASTERED) masteredCount += 1;
       if (p.memoryStatus === VocabularyMemoryStatus.LEARNING) learningCount += 1;
-      if (p.needsReview) needsReviewCount += 1;
+      if (isWordDueForReview(p.srsLevel, p.nextReviewAt, now) || p.needsReview) {
+        needsReviewCount += 1;
+      }
       if (p.isFavorite) favoriteCount += 1;
     }
 
@@ -147,9 +382,10 @@ export class VocabularyService {
   }
 
   /**
-   * VOC-01, VOC-04, VOC-07: Danh sách từ vựng theo chủ đề / yêu thích / từ cần ôn / tìm kiếm.
+   * VOC-01, VOC-04, VOC-07: Danh sách từ vựng theo chủ đề / bậc SRS / yêu thích / từ đến hạn ôn / tìm kiếm.
    */
   async listWords(userId: string, query: QueryVocabularyWordsDto) {
+    const now = new Date();
     const favoritesOnly = query.favoritesOnly === 'true';
     const reviewOnly = query.reviewOnly === 'true';
     const keyword = query.search?.trim();
@@ -172,6 +408,13 @@ export class VocabularyService {
             },
           }
         : {}),
+      ...(query.srsLevel !== undefined
+        ? {
+            userProgresses: {
+              some: { userId, srsLevel: query.srsLevel },
+            },
+          }
+        : {}),
       ...(reviewOnly
         ? {
             userProgresses: {
@@ -179,7 +422,10 @@ export class VocabularyService {
                 userId,
                 OR: [
                   { needsReview: true },
-                  { memoryStatus: VocabularyMemoryStatus.LEARNING },
+                  {
+                    srsLevel: { gte: 1 },
+                    nextReviewAt: { lte: now },
+                  },
                 ],
               },
             },
@@ -210,44 +456,39 @@ export class VocabularyService {
       },
     });
 
-    const mapped = words.map((w) => {
-      const prog = w.userProgresses[0];
-      return {
-        id: w.id,
-        code: w.code,
-        topicId: w.topicId,
-        word: w.word,
-        phoneticIpa: w.phoneticIpa,
-        partOfSpeech: w.partOfSpeech,
-        meaningVi: w.meaningVi,
-        explanationVi: w.explanationVi,
-        exampleEn: w.exampleEn,
-        exampleVi: w.exampleVi,
-        audioUrl: w.audioUrl,
-        topic: w.topic,
-        progress: {
-          isFavorite: prog?.isFavorite ?? false,
-          memoryStatus: prog?.memoryStatus ?? VocabularyMemoryStatus.NEW,
-          needsReview: prog?.needsReview ?? false,
-          correctCount: prog?.correctCount ?? 0,
-          incorrectCount: prog?.incorrectCount ?? 0,
-          lastReviewedAt: prog?.lastReviewedAt ?? null,
-        },
-      };
-    });
+    const mapped = words.map((w) => ({
+      id: w.id,
+      code: w.code,
+      topicId: w.topicId,
+      word: w.word,
+      phoneticIpa: w.phoneticIpa,
+      partOfSpeech: w.partOfSpeech,
+      meaningVi: w.meaningVi,
+      explanationVi: w.explanationVi,
+      exampleEn: w.exampleEn,
+      exampleVi: w.exampleVi,
+      audioUrl: w.audioUrl,
+      topic: w.topic,
+      progress: this.formatProgress(w.userProgresses[0], now),
+    }));
 
-    // Khi lọc Từ cần ôn (VOC-07), ưu tiên sắp xếp từ sai nhiều nhất lên đầu
     if (reviewOnly) {
-      mapped.sort(
-        (a, b) => b.progress.incorrectCount - a.progress.incorrectCount,
-      );
+      mapped.sort((a, b) => {
+        if (a.progress.srsLevel !== b.progress.srsLevel) {
+          return a.progress.srsLevel - b.progress.srsLevel;
+        }
+        return (
+          (a.progress.nextReviewAt?.getTime() ?? 0) -
+          (b.progress.nextReviewAt?.getTime() ?? 0)
+        );
+      });
     }
 
     return { items: mapped, total: mapped.length };
   }
 
   /**
-   * VOC-02 & VOC-03: Xem chi tiết 1 từ vựng kèm audio và trạng thái cá nhân.
+   * VOC-02 & VOC-03: Xem chi tiết 1 từ vựng kèm audio và tiến độ SRS cá nhân.
    */
   async getWordDetail(userId: string, wordId: string) {
     const w = await this.prisma.vocabularyWord.findFirst({
@@ -276,7 +517,6 @@ export class VocabularyService {
       throw new NotFoundException('Không tìm thấy từ vựng yêu cầu.');
     }
 
-    const prog = w.userProgresses[0];
     return {
       id: w.id,
       code: w.code,
@@ -290,14 +530,7 @@ export class VocabularyService {
       exampleVi: w.exampleVi,
       audioUrl: w.audioUrl,
       topic: w.topic,
-      progress: {
-        isFavorite: prog?.isFavorite ?? false,
-        memoryStatus: prog?.memoryStatus ?? VocabularyMemoryStatus.NEW,
-        needsReview: prog?.needsReview ?? false,
-        correctCount: prog?.correctCount ?? 0,
-        incorrectCount: prog?.incorrectCount ?? 0,
-        lastReviewedAt: prog?.lastReviewedAt ?? null,
-      },
+      progress: this.formatProgress(w.userProgresses[0]),
     };
   }
 
@@ -343,7 +576,7 @@ export class VocabularyService {
   }
 
   /**
-   * VOC-05 & VOC-07 & PROG-01: Ghi nhận kết quả ôn Flashcard (Đã nhớ / Chưa nhớ).
+   * VOC-05 & VOC-07 & PROG-01: Ghi nhận kết quả ôn Flashcard theo thuật toán Spaced Repetition 8 bậc.
    */
   async recordFlashcardReview(
     userId: string,
@@ -359,10 +592,13 @@ export class VocabularyService {
     }
 
     const now = new Date();
-    const memoryStatus = dto.remembered
-      ? VocabularyMemoryStatus.MASTERED
-      : VocabularyMemoryStatus.LEARNING;
-    const needsReview = !dto.remembered;
+    const existing = await this.prisma.userWordProgress.findUnique({
+      where: { userId_wordId: { userId, wordId } },
+      select: { srsLevel: true },
+    });
+
+    const previousLevel = existing?.srsLevel ?? 0;
+    const transition = computeNextSrsState(previousLevel, dto.remembered, now);
 
     const progress = await this.prisma.$transaction(async (tx) => {
       const saved = await tx.userWordProgress.upsert({
@@ -370,15 +606,19 @@ export class VocabularyService {
         create: {
           userId,
           wordId,
-          memoryStatus,
-          needsReview,
+          srsLevel: transition.nextLevel,
+          nextReviewAt: transition.nextReviewAt,
+          memoryStatus: transition.memoryStatus,
+          needsReview: transition.needsReview,
           correctCount: dto.remembered ? 1 : 0,
           incorrectCount: dto.remembered ? 0 : 1,
           lastReviewedAt: now,
         },
         update: {
-          memoryStatus,
-          needsReview,
+          srsLevel: transition.nextLevel,
+          nextReviewAt: transition.nextReviewAt,
+          memoryStatus: transition.memoryStatus,
+          needsReview: transition.needsReview,
           correctCount: dto.remembered ? { increment: 1 } : undefined,
           incorrectCount: !dto.remembered ? { increment: 1 } : undefined,
           lastReviewedAt: now,
@@ -392,10 +632,12 @@ export class VocabularyService {
           referenceId: word.id,
           score: dto.remembered ? 100 : 0,
           metadata: {
-            activityKind: 'FLASHCARD',
+            activityKind: 'FLASHCARD_SRS',
             wordCode: word.code,
             word: word.word,
             remembered: dto.remembered,
+            previousSrsLevel: previousLevel,
+            nextSrsLevel: transition.nextLevel,
           } as Prisma.InputJsonValue,
         },
       });
@@ -405,44 +647,55 @@ export class VocabularyService {
 
     return {
       wordId,
-      progress: {
-        isFavorite: progress.isFavorite,
-        memoryStatus: progress.memoryStatus,
-        needsReview: progress.needsReview,
-        correctCount: progress.correctCount,
-        incorrectCount: progress.incorrectCount,
-        lastReviewedAt: progress.lastReviewedAt,
+      transition: {
+        previousLevel,
+        nextLevel: transition.nextLevel,
+        levelNameVi: transition.levelNameVi,
+        intervalLabelVi: transition.intervalLabelVi,
+        nextReviewAt: transition.nextReviewAt,
       },
+      progress: this.formatProgress(progress, now),
     };
   }
 
   /**
-   * VOC-06: Tạo bộ câu hỏi kiểm tra từ vựng (Trắc nghiệm, Ghép nghĩa, Điền từ) không lộ đáp án.
+   * VOC-06: Tạo bộ câu hỏi kiểm tra từ vựng (hỗ trợ cả nguồn SRS 80/20 và lọc bậc SRS).
    */
   async generateQuiz(userId: string, query: GenerateQuizDto) {
     const source = query.source ?? VocabularyQuizSource.TOPIC;
     const desiredCount = query.count ?? 8;
 
-    const listResult = await this.listWords(userId, {
-      topicId: source === VocabularyQuizSource.TOPIC ? query.topicId : undefined,
-      favoritesOnly:
-        source === VocabularyQuizSource.FAVORITES ? 'true' : undefined,
-      reviewOnly: source === VocabularyQuizSource.REVIEW ? 'true' : undefined,
-    });
+    let poolItems;
+    if (source === VocabularyQuizSource.SRS) {
+      const srsRes = await this.getSrsSession(userId, {
+        limit: desiredCount,
+        srsLevel: query.srsLevel,
+      });
+      poolItems = srsRes.items;
+    } else {
+      const listResult = await this.listWords(userId, {
+        topicId:
+          source === VocabularyQuizSource.TOPIC ? query.topicId : undefined,
+        favoritesOnly:
+          source === VocabularyQuizSource.FAVORITES ? 'true' : undefined,
+        reviewOnly: source === VocabularyQuizSource.REVIEW ? 'true' : undefined,
+        srsLevel: query.srsLevel,
+      });
+      poolItems = listResult.items;
+    }
 
-    if (listResult.items.length === 0) {
+    if (poolItems.length === 0) {
       throw new BadRequestException(
         'Không có đủ từ vựng trong nhóm đã chọn để tạo bài kiểm tra.',
       );
     }
 
-    // Kho từ nhiễu để tạo 4 phương án lựa chọn chất lượng
     const allWords = await this.prisma.vocabularyWord.findMany({
       where: { isActive: true },
       select: { id: true, word: true, meaningVi: true },
     });
 
-    const selectedWords = shuffleArray(listResult.items).slice(0, desiredCount);
+    const selectedWords = shuffleArray(poolItems).slice(0, desiredCount);
     const questionTypes = [
       VocabularyQuestionType.MULTIPLE_CHOICE,
       VocabularyQuestionType.MATCH_MEANING,
@@ -499,13 +752,19 @@ export class VocabularyService {
   }
 
   /**
-   * VOC-06, VOC-07 & PROG-01: Chấm điểm bài kiểm tra ở Backend, giải thích đáp án và cập nhật từ cần ôn.
+   * VOC-06, VOC-07 & PROG-01: Chấm điểm Quiz ở Backend và cập nhật bậc SRS 1..8 + lịch hẹn ôn kế tiếp.
    */
   async submitQuiz(userId: string, dto: SubmitQuizDto) {
     const wordIds = Array.from(new Set(dto.answers.map((a) => a.wordId)));
-    const words = await this.prisma.vocabularyWord.findMany({
-      where: { id: { in: wordIds }, isActive: true },
-    });
+    const [words, existingProgresses] = await Promise.all([
+      this.prisma.vocabularyWord.findMany({
+        where: { id: { in: wordIds }, isActive: true },
+      }),
+      this.prisma.userWordProgress.findMany({
+        where: { userId, wordId: { in: wordIds } },
+        select: { wordId: true, srsLevel: true },
+      }),
+    ]);
 
     if (words.length !== wordIds.length) {
       throw new BadRequestException(
@@ -514,6 +773,10 @@ export class VocabularyService {
     }
 
     const wordMap = new Map(words.map((w) => [w.id, w]));
+    const levelMap = new Map(
+      existingProgresses.map((p) => [p.wordId, p.srsLevel]),
+    );
+    const now = new Date();
     let correctAnswers = 0;
 
     const results = dto.answers.map((ans) => {
@@ -537,6 +800,9 @@ export class VocabularyService {
         correctAnswers += 1;
       }
 
+      const previousSrsLevel = levelMap.get(target.id) ?? 0;
+      const transition = computeNextSrsState(previousSrsLevel, isCorrect, now);
+
       return {
         wordId: target.id,
         word: target.word,
@@ -550,6 +816,12 @@ export class VocabularyService {
         explanationVi: target.explanationVi,
         exampleEn: target.exampleEn,
         exampleVi: target.exampleVi,
+        previousSrsLevel,
+        nextSrsLevel: transition.nextLevel,
+        srsLevelNameVi: transition.levelNameVi,
+        nextIntervalLabelVi: transition.intervalLabelVi,
+        nextReviewAt: transition.nextReviewAt,
+        _transition: transition,
       };
     });
 
@@ -557,29 +829,33 @@ export class VocabularyService {
     const scorePercent = Number(
       ((correctAnswers / totalQuestions) * 100).toFixed(1),
     );
-    const now = new Date();
+
+    const publicResults = results.map(({ _transition: _ignored, ...rest }) => {
+      void _ignored;
+      return rest;
+    });
 
     const quizAttempt = await this.prisma.$transaction(async (tx) => {
-      // Cập nhật mức độ ghi nhớ cho từng từ (VOC-07)
       for (const item of results) {
+        const t = item._transition;
         await tx.userWordProgress.upsert({
           where: { userId_wordId: { userId, wordId: item.wordId } },
           create: {
             userId,
             wordId: item.wordId,
-            memoryStatus: item.isCorrect
-              ? VocabularyMemoryStatus.MASTERED
-              : VocabularyMemoryStatus.LEARNING,
-            needsReview: !item.isCorrect,
+            srsLevel: t.nextLevel,
+            nextReviewAt: t.nextReviewAt,
+            memoryStatus: t.memoryStatus,
+            needsReview: t.needsReview,
             correctCount: item.isCorrect ? 1 : 0,
             incorrectCount: item.isCorrect ? 0 : 1,
             lastReviewedAt: now,
           },
           update: {
-            memoryStatus: item.isCorrect
-              ? VocabularyMemoryStatus.MASTERED
-              : VocabularyMemoryStatus.LEARNING,
-            needsReview: !item.isCorrect,
+            srsLevel: t.nextLevel,
+            nextReviewAt: t.nextReviewAt,
+            memoryStatus: t.memoryStatus,
+            needsReview: t.needsReview,
             correctCount: item.isCorrect ? { increment: 1 } : undefined,
             incorrectCount: !item.isCorrect ? { increment: 1 } : undefined,
             lastReviewedAt: now,
@@ -595,7 +871,7 @@ export class VocabularyService {
           totalQuestions,
           correctAnswers,
           scorePercent,
-          details: results as unknown as Prisma.InputJsonValue,
+          details: publicResults as unknown as Prisma.InputJsonValue,
         },
       });
 
@@ -606,7 +882,7 @@ export class VocabularyService {
           referenceId: createdQuiz.id,
           score: scorePercent,
           metadata: {
-            activityKind: 'QUIZ',
+            activityKind: 'QUIZ_SRS',
             totalQuestions,
             correctAnswers,
             sourceMode: dto.source ?? VocabularyQuizSource.TOPIC,
@@ -622,7 +898,7 @@ export class VocabularyService {
       totalQuestions,
       correctAnswers,
       scorePercent,
-      results,
+      results: publicResults,
       createdAt: quizAttempt.createdAt,
     };
   }

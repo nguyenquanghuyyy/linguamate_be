@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { VocabularyMemoryStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DailyQuotaService } from '../pronunciation/daily-quota.service';
+import { isWordDueForReview } from '../vocabulary/srs.util';
 import { DashboardProgressPeriod } from './dto/query-progress.dto';
 
 export interface ProgressBucket {
@@ -152,6 +153,8 @@ export class DashboardService {
         select: {
           isFavorite: true,
           memoryStatus: true,
+          srsLevel: true,
+          nextReviewAt: true,
           needsReview: true,
         },
       }),
@@ -162,6 +165,7 @@ export class DashboardService {
       }),
     ]);
 
+    const now = new Date();
     const masteredWords = userWordProgresses.filter(
       (p) => p.memoryStatus === VocabularyMemoryStatus.MASTERED,
     ).length;
@@ -169,7 +173,7 @@ export class DashboardService {
       (p) => p.memoryStatus === VocabularyMemoryStatus.LEARNING,
     ).length;
     const needsReviewCount = userWordProgresses.filter(
-      (p) => p.needsReview,
+      (p) => isWordDueForReview(p.srsLevel, p.nextReviewAt, now) || p.needsReview,
     ).length;
     const favoriteCount = userWordProgresses.filter((p) => p.isFavorite).length;
     const quizCount = vocabQuizAgg._count._all;
