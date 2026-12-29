@@ -25,7 +25,7 @@ Backend API cho **LinguaMate – AI Language Learning Companion**, xây dựng t
 ---
 
 ## 3. Hướng dẫn cài đặt từng bước (Local)
-
+### Lưu ý: nên để cả hai vào cùng một thư mục cha, chạy lần lượt từ be trước rồi đến fe trên 2 terminal khác nhau
 ### Bước 1: Clone mã nguồn và cài đặt thư viện
 ```powershell
 git clone https://github.com/nguyenquanghuyyy/linguamate_be.git
