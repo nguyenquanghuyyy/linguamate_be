@@ -34,6 +34,13 @@ enum AiExplanationStatus {
   SKIPPED
 }
 
+enum LearningModuleType {
+  PRONUNCIATION
+  VOICE_CONVERSATION
+  VOCABULARY
+  GRAMMAR
+}
+
 model User {
   id           String       @id @default(cuid())
   email        String       @unique
@@ -48,6 +55,7 @@ model User {
   refreshSessions       RefreshSession[]
   pronunciationAttempts PronunciationAttempt[]
   dailyUsageQuotas      DailyUsageQuota[]
+  learningActivities    LearningActivity[]
 
   @@index([createdAt])
   @@map("users")
@@ -136,4 +144,21 @@ model DailyUsageQuota {
   @@unique([userId, usageDate])
   @@index([usageDate])
   @@map("daily_usage_quotas")
+}
+
+model LearningActivity {
+  id              String             @id @default(cuid())
+  userId          String             @map("user_id")
+  moduleType      LearningModuleType @map("module_type")
+  referenceId     String             @map("reference_id")
+  score           Float?
+  durationSeconds Float?             @map("duration_seconds")
+  metadata        Json?
+  createdAt       DateTime           @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, moduleType, createdAt])
+  @@map("learning_activities")
 }

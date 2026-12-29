@@ -9,6 +9,8 @@ import { RolesGuard } from './common/guards/roles.guard';
 import { HealthModule } from './health/health.module';
 import { AiTutorModule } from './modules/ai-tutor/ai-tutor.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { DashboardModule } from './modules/dashboard/dashboard.module';
+import { LearningHistoryModule } from './modules/learning-history/learning-history.module';
 import { PronunciationModule } from './modules/pronunciation/pronunciation.module';
 import { SampleSentencesModule } from './modules/sample-sentences/sample-sentences.module';
 import { UsersModule } from './modules/users/users.module';
@@ -33,6 +35,8 @@ import { PrismaModule } from './prisma/prisma.module';
     SampleSentencesModule,
     AiTutorModule,
     PronunciationModule,
+    LearningHistoryModule,
+    DashboardModule,
   ],
   providers: [
     {

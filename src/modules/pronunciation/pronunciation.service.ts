@@ -6,7 +6,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { AiExplanationStatus, Prisma } from '@prisma/client';
+import {
+  AiExplanationStatus,
+  LearningModuleType,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AiTutorService } from '../ai-tutor/ai-tutor.service';
 import { SampleSentencesService } from '../sample-sentences/sample-sentences.service';
@@ -133,23 +137,44 @@ export class PronunciationService {
 
     let attempt;
     try {
-      attempt = await this.prisma.pronunciationAttempt.create({
-        data: {
-          userId: params.userId,
-          sentenceId: sentence.id,
-          recognizedText: azureResult.recognizedText,
-          accuracyScore: azureResult.accuracyScore,
-          fluencyScore: azureResult.fluencyScore,
-          completenessScore: azureResult.completenessScore,
-          pronunciationScore: azureResult.pronunciationScore,
-          durationSeconds: normalized.durationSeconds,
-          wordAssessments:
-            azureResult.words as unknown as Prisma.InputJsonValue,
-          rawAzureSummary: rawAzureSummary as Prisma.InputJsonValue,
-          aiExplanationStatus: AiExplanationStatus.PENDING,
-          processingTimeMs,
-        },
-        select: ATTEMPT_SELECT,
+      attempt = await this.prisma.$transaction(async (tx) => {
+        const createdAttempt = await tx.pronunciationAttempt.create({
+          data: {
+            userId: params.userId,
+            sentenceId: sentence.id,
+            recognizedText: azureResult.recognizedText,
+            accuracyScore: azureResult.accuracyScore,
+            fluencyScore: azureResult.fluencyScore,
+            completenessScore: azureResult.completenessScore,
+            pronunciationScore: azureResult.pronunciationScore,
+            durationSeconds: normalized.durationSeconds,
+            wordAssessments:
+              azureResult.words as unknown as Prisma.InputJsonValue,
+            rawAzureSummary: rawAzureSummary as Prisma.InputJsonValue,
+            aiExplanationStatus: AiExplanationStatus.PENDING,
+            processingTimeMs,
+          },
+          select: ATTEMPT_SELECT,
+        });
+
+        // PROG-01: Ghi nhận sự kiện hoàn thành vào bảng hoạt động học tập thống nhất
+        await tx.learningActivity.create({
+          data: {
+            userId: params.userId,
+            moduleType: LearningModuleType.PRONUNCIATION,
+            referenceId: createdAttempt.id,
+            score: createdAttempt.pronunciationScore,
+            durationSeconds: createdAttempt.durationSeconds,
+            metadata: {
+              sentenceId: sentence.id,
+              sentenceCode: sentence.code,
+              topic: sentence.topic,
+              level: sentence.level,
+            } as Prisma.InputJsonValue,
+          },
+        });
+
+        return createdAttempt;
       });
     } catch (dbError) {
       await this.dailyQuota
