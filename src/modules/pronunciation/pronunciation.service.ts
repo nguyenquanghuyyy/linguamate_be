@@ -1,12 +1,14 @@
 import {
   BadRequestException,
   ForbiddenException,
+  HttpException,
   Inject,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { AiExplanationStatus, Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AiTutorService } from '../ai-tutor/ai-tutor.service';
 import { SampleSentencesService } from '../sample-sentences/sample-sentences.service';
 import { AudioNormalizerService } from './audio-normalizer.service';
 import { DailyQuotaService } from './daily-quota.service';
@@ -40,6 +42,7 @@ const ATTEMPT_SELECT = {
       content: true,
       phoneticIpa: true,
       vietnameseMeaning: true,
+      focusSounds: true,
       topic: true,
       level: true,
     },
@@ -53,6 +56,7 @@ export class PronunciationService {
     private readonly sampleSentencesService: SampleSentencesService,
     private readonly audioNormalizer: AudioNormalizerService,
     private readonly dailyQuota: DailyQuotaService,
+    private readonly aiTutorService: AiTutorService,
     @Inject(AZURE_SPEECH_PROVIDER)
     private readonly azureSpeech: IAzureSpeechProvider,
   ) {}
@@ -179,6 +183,136 @@ export class PronunciationService {
     }
 
     return this.formatAttemptResponse(attempt);
+  }
+
+  /**
+   * Luồng bắt buộc Giai đoạn 4 (PRON-05, cập nhật PRON-06):
+   * Chỉ chạy SAU KHI điểm Azure đã được lưu trong PostgreSQL.
+   * - Cập nhật đúng bản ghi cũ, tuyệt đối không tạo bản ghi trùng.
+   * - Nếu Gemini lỗi/timeout/hết quota: giữ nguyên toàn bộ điểm Azure, cập nhật aiExplanationStatus = FAILED
+   *   và hoàn lại lượt giải thích của người dùng để có thể bấm Thử lại mà không phải chấm lại audio.
+   */
+  async explainAttemptForUser(attemptId: string, userId: string) {
+    const attempt = await this.prisma.pronunciationAttempt.findUnique({
+      where: { id: attemptId },
+      select: {
+        ...ATTEMPT_SELECT,
+        user: {
+          select: {
+            englishLevel: true,
+          },
+        },
+      },
+    });
+
+    if (!attempt) {
+      throw new NotFoundException('Không tìm thấy kết quả đánh giá phát âm.');
+    }
+
+    if (attempt.userId !== userId) {
+      throw new ForbiddenException(
+        'Bạn không có quyền yêu cầu giải thích cho kết quả của tài khoản khác.',
+      );
+    }
+
+    // Nếu bản ghi đã có giải thích hoàn chỉnh, trả lại ngay không gọi trùng Gemini và không tốn thêm quota
+    if (
+      attempt.aiExplanationStatus === AiExplanationStatus.COMPLETED &&
+      attempt.aiExplanationVi
+    ) {
+      const quota = await this.dailyQuota.getQuotaStatus(userId);
+      return {
+        attempt: this.formatAttemptResponse(attempt),
+        quota,
+        cached: true,
+      };
+    }
+
+    // Kiểm tra khóa Gemini trước khi trừ quota học viên
+    try {
+      this.aiTutorService.assertConfigured();
+    } catch (configError) {
+      const msg =
+        configError instanceof HttpException
+          ? configError.message
+          : 'Phần giải thích AI tạm thời không khả dụng.';
+      await this.prisma.pronunciationAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          aiExplanationStatus: AiExplanationStatus.FAILED,
+          aiErrorMessage: msg,
+        },
+      });
+      throw configError;
+    }
+
+    // Kiểm tra & trừ 1 lượt giải thích Gemini trong ngày ở Backend
+    await this.dailyQuota.consumeGeminiQuotaOrThrow(userId);
+
+    const words = Array.isArray(attempt.wordAssessments)
+      ? (attempt.wordAssessments as unknown as WordAssessmentItem[])
+      : [];
+
+    let explanationText: string;
+    try {
+      const result = await this.aiTutorService.explainPronunciation({
+        referenceText: attempt.sentence.content,
+        phoneticIpa: attempt.sentence.phoneticIpa,
+        vietnameseMeaning: attempt.sentence.vietnameseMeaning,
+        focusSounds: attempt.sentence.focusSounds,
+        learnerLevel: attempt.user.englishLevel,
+        recognizedText: attempt.recognizedText,
+        accuracyScore: attempt.accuracyScore,
+        fluencyScore: attempt.fluencyScore,
+        completenessScore: attempt.completenessScore,
+        pronunciationScore: attempt.pronunciationScore,
+        words,
+      });
+      explanationText = result.text;
+    } catch (geminiError) {
+      // Hoàn lại lượt giải thích của học viên khi dịch vụ Gemini lỗi/timeout/hết quota
+      await this.dailyQuota.refundGeminiQuota(userId).catch(() => {});
+
+      const errorMessage =
+        geminiError instanceof HttpException
+          ? geminiError.message
+          : 'Phần giải thích AI tạm thời không khả dụng. Điểm Azure của bạn vẫn được lưu nguyên vẹn.';
+
+      // Chỉ cập nhật trạng thái AI trên bản ghi cũ; tuyệt đối không làm mất điểm Azure
+      await this.prisma.pronunciationAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          aiExplanationStatus: AiExplanationStatus.FAILED,
+          aiErrorMessage: errorMessage,
+        },
+      });
+
+      throw geminiError;
+    }
+
+    let updatedAttempt;
+    try {
+      updatedAttempt = await this.prisma.pronunciationAttempt.update({
+        where: { id: attempt.id },
+        data: {
+          aiExplanationStatus: AiExplanationStatus.COMPLETED,
+          aiExplanationVi: explanationText,
+          aiExplainedAt: new Date(),
+          aiErrorMessage: null,
+        },
+        select: ATTEMPT_SELECT,
+      });
+    } catch (dbError) {
+      await this.dailyQuota.refundGeminiQuota(userId).catch(() => {});
+      throw dbError;
+    }
+
+    const quota = await this.dailyQuota.getQuotaStatus(userId);
+    return {
+      attempt: this.formatAttemptResponse(updatedAttempt),
+      quota,
+      cached: false,
+    };
   }
 
   private formatAttemptResponse(

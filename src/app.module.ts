@@ -7,6 +7,7 @@ import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { RolesGuard } from './common/guards/roles.guard';
 import { HealthModule } from './health/health.module';
+import { AiTutorModule } from './modules/ai-tutor/ai-tutor.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { PronunciationModule } from './modules/pronunciation/pronunciation.module';
 import { SampleSentencesModule } from './modules/sample-sentences/sample-sentences.module';
@@ -30,6 +31,7 @@ import { PrismaModule } from './prisma/prisma.module';
     AuthModule,
     UsersModule,
     SampleSentencesModule,
+    AiTutorModule,
     PronunciationModule,
   ],
   providers: [

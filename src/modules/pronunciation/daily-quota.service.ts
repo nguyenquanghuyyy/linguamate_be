@@ -127,4 +127,61 @@ export class DailyQuotaService {
       },
     });
   }
+
+  /**
+   * Kiểm tra và tăng bộ đếm lượt giải thích Gemini một cách nguyên tử ở Backend (PHẦN VI.4).
+   */
+  async consumeGeminiQuotaOrThrow(userId: string): Promise<DailyQuotaStatus> {
+    const usageDate = this.getVietnamDateKey();
+
+    await this.prisma.dailyUsageQuota.createMany({
+      data: [
+        {
+          userId,
+          usageDate,
+          pronunciationCount: 0,
+          geminiExplanationCount: 0,
+        },
+      ],
+      skipDuplicates: true,
+    });
+
+    const updated = await this.prisma.dailyUsageQuota.updateMany({
+      where: {
+        userId,
+        usageDate,
+        geminiExplanationCount: {
+          lt: this.geminiLimit,
+        },
+      },
+      data: {
+        geminiExplanationCount: {
+          increment: 1,
+        },
+      },
+    });
+
+    if (updated.count === 0) {
+      throw new HttpException(
+        `Bạn đã dùng hết giới hạn ${this.geminiLimit} lượt giải thích AI trong ngày hôm nay (${usageDate}). Điểm Azure của bạn vẫn được giữ nguyên, vui lòng quay lại vào ngày mai.`,
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    return this.getQuotaStatus(userId);
+  }
+
+  async refundGeminiQuota(userId: string): Promise<void> {
+    const usageDate = this.getVietnamDateKey();
+    await this.prisma.dailyUsageQuota.updateMany({
+      where: {
+        userId,
+        usageDate,
+        geminiExplanationCount: { gt: 0 },
+      },
+      data: {
+        geminiExplanationCount: { decrement: 1 },
+      },
+    });
+  }
 }

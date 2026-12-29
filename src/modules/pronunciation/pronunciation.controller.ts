@@ -3,6 +3,8 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   UploadedFile,
@@ -69,5 +71,15 @@ export class PronunciationController {
       user.userId,
     );
     return { attempt };
+  }
+
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
+  @HttpCode(HttpStatus.OK)
+  @Post('attempts/:id/explain')
+  async explainAttempt(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.pronunciationService.explainAttemptForUser(id, user.userId);
   }
 }

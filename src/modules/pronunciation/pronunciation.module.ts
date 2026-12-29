@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AiTutorModule } from '../ai-tutor/ai-tutor.module';
 import { SampleSentencesModule } from '../sample-sentences/sample-sentences.module';
 import { AudioNormalizerService } from './audio-normalizer.service';
 import { DailyQuotaService } from './daily-quota.service';
@@ -10,7 +11,7 @@ import {
 } from './providers/azure-speech.provider';
 
 @Module({
-  imports: [SampleSentencesModule],
+  imports: [SampleSentencesModule, AiTutorModule],
   controllers: [PronunciationController],
   providers: [
     AudioNormalizerService,

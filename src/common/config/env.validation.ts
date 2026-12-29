@@ -12,6 +12,10 @@ export interface ValidatedEnv {
   AZURE_SPEECH_REGION: string;
   AZURE_SPEECH_ENDPOINT: string;
   AZURE_SPEECH_TIMEOUT_MS: number;
+  GEMINI_API_KEY: string;
+  GEMINI_MODEL: string;
+  GEMINI_ENDPOINT: string;
+  GEMINI_TIMEOUT_MS: number;
   DAILY_PRONUNCIATION_LIMIT: number;
   DAILY_GEMINI_EXPLANATION_LIMIT: number;
   MAX_AUDIO_UPLOAD_BYTES: number;
@@ -80,6 +84,13 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
     1000,
     25000,
   );
+  const geminiTimeoutMs = parsePositiveInt(
+    config.GEMINI_TIMEOUT_MS,
+    15000,
+    'GEMINI_TIMEOUT_MS',
+    1000,
+    45000,
+  );
   const dailyPronLimit = parsePositiveInt(
     config.DAILY_PRONUNCIATION_LIMIT,
     20,
@@ -123,6 +134,10 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
     AZURE_SPEECH_REGION: String(config.AZURE_SPEECH_REGION ?? '').trim(),
     AZURE_SPEECH_ENDPOINT: String(config.AZURE_SPEECH_ENDPOINT ?? '').trim(),
     AZURE_SPEECH_TIMEOUT_MS: azureTimeoutMs,
+    GEMINI_API_KEY: String(config.GEMINI_API_KEY ?? '').trim(),
+    GEMINI_MODEL: String(config.GEMINI_MODEL ?? 'gemini-2.5-flash').trim() || 'gemini-2.5-flash',
+    GEMINI_ENDPOINT: String(config.GEMINI_ENDPOINT ?? '').trim(),
+    GEMINI_TIMEOUT_MS: geminiTimeoutMs,
     DAILY_PRONUNCIATION_LIMIT: dailyPronLimit,
     DAILY_GEMINI_EXPLANATION_LIMIT: dailyGeminiLimit,
     MAX_AUDIO_UPLOAD_BYTES: maxAudioBytes,

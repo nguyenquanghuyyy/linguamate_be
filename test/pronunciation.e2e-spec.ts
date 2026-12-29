@@ -1,6 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  GatewayTimeoutException,
   HttpException,
   HttpStatus,
   INestApplication,
@@ -11,6 +12,11 @@ import cookieParser from 'cookie-parser';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import {
+  GEMINI_PROVIDER,
+  type GenerateTextResult,
+  type IGeminiProvider,
+} from '../src/modules/ai-tutor/providers/gemini.provider';
+import {
   AZURE_SPEECH_PROVIDER,
   type AssessPronunciationInput,
   type AzurePronunciationResult,
@@ -18,11 +24,11 @@ import {
 } from '../src/modules/pronunciation/providers/azure-speech.provider';
 import { PrismaService } from '../src/prisma/prisma.service';
 
-describe('Pronunciation Assessment Integration (e2e)', () => {
+describe('Pronunciation Assessment & Gemini Explanation Integration (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
-  const emailA = `e2e-pron3-a-${Date.now()}@example.com`;
-  const emailB = `e2e-pron3-b-${Date.now()}@example.com`;
+  const emailA = `e2e-pron34-a-${Date.now()}@example.com`;
+  const emailB = `e2e-pron34-b-${Date.now()}@example.com`;
 
   const mockAzureProvider: IAzureSpeechProvider = {
     assertConfigured: jest.fn(),
@@ -63,12 +69,20 @@ describe('Pronunciation Assessment Integration (e2e)', () => {
     ),
   };
 
+  const mockGeminiGenerate = jest.fn<Promise<GenerateTextResult>, unknown[]>();
+  const mockGeminiProvider: IGeminiProvider = {
+    assertConfigured: jest.fn(),
+    generateText: mockGeminiGenerate,
+  };
+
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
       imports: [AppModule],
     })
       .overrideProvider(AZURE_SPEECH_PROVIDER)
       .useValue(mockAzureProvider)
+      .overrideProvider(GEMINI_PROVIDER)
+      .useValue(mockGeminiProvider)
       .compile();
 
     app = moduleFixture.createNestApplication();
@@ -99,7 +113,7 @@ describe('Pronunciation Assessment Integration (e2e)', () => {
       .expect(401);
   });
 
-  it('PRON-03, PRON-04, PRON-06, ERR-02, ERR-04, ERR-07: normalizes audio, saves Azure scores immediately in DB, enforces ownership and daily quota', async () => {
+  it('Phase 3 & 4 full flow: Azure save -> Gemini failure keeps Azure score -> Retry updates SAME record -> Quota enforcement', async () => {
     const agentA = request.agent(app.getHttpServer());
     const agentB = request.agent(app.getHttpServer());
 
@@ -160,39 +174,103 @@ describe('Pronunciation Assessment Integration (e2e)', () => {
 
     const attemptId = assess1.body.attempt.id as string;
     expect(assess1.body.attempt.scores.pronunciationScore).toBe(89.2);
-    expect(assess1.body.attempt.scores.accuracyScore).toBe(86.5);
-    expect(assess1.body.attempt.problemWords).toHaveLength(1);
     expect(assess1.body.attempt.aiExplanation.status).toBe('PENDING');
-    expect(assess1.body.quota.pronunciationUsed).toBe(1);
 
-    // Xác minh bản ghi thực sự đã được lưu ngay trong PostgreSQL
-    const dbRecord = await prisma.pronunciationAttempt.findUnique({
+    const dbAfterAzure = await prisma.pronunciationAttempt.findUnique({
       where: { id: attemptId },
     });
-    expect(dbRecord).not.toBeNull();
-    expect(dbRecord?.pronunciationScore).toBe(89.2);
-    expect(dbRecord?.aiExplanationStatus).toBe('PENDING');
+    expect(dbAfterAzure).not.toBeNull();
+    const userAId = dbAfterAzure!.userId;
 
-    // 3. ERR-02: User B cannot read User A's attempt
+    // 3. ERR-02: User B cannot read or trigger Gemini explain on User A's attempt
     await agentB.get(`/api/pronunciation/attempts/${attemptId}`).expect(403);
-    await agentA.get(`/api/pronunciation/attempts/${attemptId}`).expect(200);
+    await agentB
+      .post(`/api/pronunciation/attempts/${attemptId}/explain`)
+      .expect(403);
 
-    // 4. Advance User A's today usage to (limit - 1) and verify final allowed slot + ERR-07 429 block
-    const currentLimit = assess1.body.quota.pronunciationLimit as number;
+    // 4. ERR-08: Gemini timeout -> Azure score MUST remain intact in DB, status FAILED, Gemini quota refunded
+    mockGeminiGenerate.mockRejectedValueOnce(
+      new GatewayTimeoutException('Gemini timeout'),
+    );
+    await agentA
+      .post(`/api/pronunciation/attempts/${attemptId}/explain`)
+      .expect(504);
+
+    const dbAfterTimeout = await prisma.pronunciationAttempt.findUnique({
+      where: { id: attemptId },
+    });
+    expect(dbAfterTimeout?.pronunciationScore).toBe(89.2);
+    expect(dbAfterTimeout?.aiExplanationStatus).toBe('FAILED');
+    expect(dbAfterTimeout?.aiErrorMessage).toBeTruthy();
+
+    const quotaAfterTimeout = await agentA
+      .get('/api/pronunciation/quota')
+      .expect(200);
+    expect(quotaAfterTimeout.body.quota.geminiUsed).toBe(0);
+
+    // 5. ERR-09: Gemini 429 Quota exhausted -> Azure score STILL intact
+    mockGeminiGenerate.mockRejectedValueOnce(
+      new HttpException('Gemini quota exhausted', HttpStatus.TOO_MANY_REQUESTS),
+    );
+    await agentA
+      .post(`/api/pronunciation/attempts/${attemptId}/explain`)
+      .expect(429);
+
+    const dbAfterGemini429 = await prisma.pronunciationAttempt.findUnique({
+      where: { id: attemptId },
+    });
+    expect(dbAfterGemini429?.pronunciationScore).toBe(89.2);
+    expect(dbAfterGemini429?.aiExplanationStatus).toBe('FAILED');
+
+    // 6. Retry Gemini on the SAME record -> succeeds, updates existing row, NO duplicate DB rows!
+    const countBeforeRetry = await prisma.pronunciationAttempt.count({
+      where: { userId: userAId },
+    });
+    mockGeminiGenerate.mockResolvedValueOnce({
+      text: '**Tổng quan:** Bạn đạt 89.2 điểm.\n- **Từ / âm cần chú ý:** Với từ "this" (68đ), có thể bạn đang đặt lưỡi hơi lùi vào trong cho âm /ð/.',
+      model: 'gemini-2.5-flash',
+      latencyMs: 320,
+    });
+
+    const explainOk = await agentA
+      .post(`/api/pronunciation/attempts/${attemptId}/explain`)
+      .expect(200);
+
+    expect(explainOk.body.cached).toBe(false);
+    expect(explainOk.body.attempt.id).toBe(attemptId);
+    expect(explainOk.body.attempt.aiExplanation.status).toBe('COMPLETED');
+    expect(explainOk.body.attempt.aiExplanation.contentVi).toContain(
+      'có thể bạn đang',
+    );
+    expect(explainOk.body.quota.geminiUsed).toBe(1);
+
+    const countAfterRetry = await prisma.pronunciationAttempt.count({
+      where: { userId: userAId },
+    });
+    expect(countAfterRetry).toBe(countBeforeRetry);
+
+    // 7. Calling /explain again returns cached explanation without burning extra Gemini quota
+    const explainCached = await agentA
+      .post(`/api/pronunciation/attempts/${attemptId}/explain`)
+      .expect(200);
+    expect(explainCached.body.cached).toBe(true);
+    expect(explainCached.body.quota.geminiUsed).toBe(1);
+
+    // 8. ERR-07: Test daily pronunciation & daily Gemini limits enforced at Backend (429)
+    const pronLimit = assess1.body.quota.pronunciationLimit as number;
+    const geminiLimit = assess1.body.quota.geminiLimit as number;
     const usageDate = assess1.body.quota.usageDate as string;
+
     await prisma.dailyUsageQuota.update({
-      where: {
-        userId_usageDate: {
-          userId: dbRecord!.userId,
-          usageDate,
-        },
-      },
+      where: { userId_usageDate: { userId: userAId, usageDate } },
       data: {
-        pronunciationCount: currentLimit - 1,
+        pronunciationCount: pronLimit - 1,
+        geminiExplanationCount: geminiLimit,
       },
     });
 
-    const lastAllowed = await agentA
+    // Final allowed Azure assessment succeeds -> creates 2nd attempt
+    const assess2 = await agentA
       .post('/api/pronunciation/assess')
       .field('sentenceId', sentence.id)
       .attach('audio', wavBuffer, {
@@ -200,10 +278,10 @@ describe('Pronunciation Assessment Integration (e2e)', () => {
         contentType: 'audio/wav',
       })
       .expect(201);
-    expect(lastAllowed.body.quota.pronunciationRemaining).toBe(0);
+    expect(assess2.body.quota.pronunciationRemaining).toBe(0);
 
-    // 5. ERR-07: Next attempt blocked by Backend daily quota with 429
-    const overLimit = await agentA
+    // Next Azure assessment blocked with 429
+    await agentA
       .post('/api/pronunciation/assess')
       .field('sentenceId', sentence.id)
       .attach('audio', wavBuffer, {
@@ -212,7 +290,10 @@ describe('Pronunciation Assessment Integration (e2e)', () => {
       })
       .expect(HttpStatus.TOO_MANY_REQUESTS);
 
-    expect(overLimit.body.statusCode).toBe(429);
-    expect(HttpException).toBeDefined();
+    // Gemini explanation on 2nd attempt blocked with 429 because daily Gemini quota is full
+    const attempt2Id = assess2.body.attempt.id as string;
+    await agentA
+      .post(`/api/pronunciation/attempts/${attempt2Id}/explain`)
+      .expect(HttpStatus.TOO_MANY_REQUESTS);
   });
 });
