@@ -105,12 +105,56 @@ describe('AzureSpeechRestProvider', () => {
       'Nice to meet you this morning.',
     );
     expect(decodedAssessment.Granularity).toBe('Phoneme');
+    expect(decodedAssessment.EnableProsodyAssessment).toBe(true);
+    expect(decodedAssessment.PhonemeAlphabet).toBe('IPA');
 
     expect(result.pronunciationScore).toBe(90.4);
     expect(result.accuracyScore).toBe(88);
     expect(result.words).toHaveLength(2);
+    expect(result.words[0].isProblem).toBe(false);
     expect(result.words[1].isProblem).toBe(true);
     expect(result.words[1].phonemes[0].isProblem).toBe(true);
+  });
+
+  it('strict mode (threshold 90): flags a word as problem even when word score >= 90 if any phoneme is below 90', async () => {
+    fetchSpy.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        RecognitionStatus: 'Success',
+        NBest: [
+          {
+            Display: 'to',
+            AccuracyScore: 91,
+            FluencyScore: 90,
+            CompletenessScore: 100,
+            PronScore: 91,
+            Words: [
+              {
+                Word: 'to',
+                AccuracyScore: 91,
+                ErrorType: 'None',
+                Phonemes: [
+                  { Phoneme: 't', AccuracyScore: 40 },
+                  { Phoneme: 'ə', AccuracyScore: 76 },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    } as unknown as Response);
+
+    const provider = createProvider({ PRONUNCIATION_PROBLEM_THRESHOLD: 90 });
+    const result = await provider.assessPronunciation({
+      wavBuffer: Buffer.alloc(100),
+      referenceText: 'to',
+    });
+
+    expect(result.words[0].accuracyScore).toBe(91);
+    expect(result.words[0].isProblem).toBe(true);
+    expect(result.words[0].phonemes[0].isProblem).toBe(true);
+    expect(result.words[0].phonemes[1].isProblem).toBe(true);
   });
 
   it('ERR-05: throws GatewayTimeoutException when Azure does not respond within timeout', async () => {

@@ -97,6 +97,7 @@ export class AzureSpeechRestProvider implements IAzureSpeechProvider {
   private readonly region: string;
   private readonly customEndpoint: string;
   private readonly timeoutMs: number;
+  private readonly problemThreshold: number;
 
   constructor(configService: ConfigService) {
     this.apiKey = configService.get<string>('AZURE_SPEECH_KEY', '').trim();
@@ -105,6 +106,10 @@ export class AzureSpeechRestProvider implements IAzureSpeechProvider {
       .get<string>('AZURE_SPEECH_ENDPOINT', '')
       .trim();
     this.timeoutMs = configService.get<number>('AZURE_SPEECH_TIMEOUT_MS', 8000);
+    this.problemThreshold = configService.get<number>(
+      'PRONUNCIATION_PROBLEM_THRESHOLD',
+      90,
+    );
   }
 
   assertConfigured(): void {
@@ -148,6 +153,8 @@ export class AzureSpeechRestProvider implements IAzureSpeechProvider {
       Granularity: 'Phoneme',
       Dimension: 'Comprehensive',
       EnableMiscue: true,
+      EnableProsodyAssessment: true,
+      PhonemeAlphabet: 'IPA',
     };
 
     const pronHeaderBase64 = Buffer.from(
@@ -282,16 +289,21 @@ export class AzureSpeechRestProvider implements IAzureSpeechProvider {
           return {
             phoneme: String(p.Phoneme ?? ''),
             accuracyScore: pAcc,
-            isProblem: pAcc < 80,
+            isProblem: pAcc < this.problemThreshold,
           };
         },
       );
+
+      const hasWeakPhoneme = phonemes.some((p) => p.isProblem);
 
       return {
         word: String(rawWord.Word ?? ''),
         accuracyScore: wordAcc,
         errorType,
-        isProblem: errorType !== 'None' || wordAcc < 80,
+        isProblem:
+          errorType !== 'None' ||
+          wordAcc < this.problemThreshold ||
+          hasWeakPhoneme,
         phonemes,
       };
     });

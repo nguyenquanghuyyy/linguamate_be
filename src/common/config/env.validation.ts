@@ -12,6 +12,7 @@ export interface ValidatedEnv {
   AZURE_SPEECH_REGION: string;
   AZURE_SPEECH_ENDPOINT: string;
   AZURE_SPEECH_TIMEOUT_MS: number;
+  PRONUNCIATION_PROBLEM_THRESHOLD: number;
   GEMINI_API_KEY: string;
   GEMINI_MODEL: string;
   GEMINI_ENDPOINT: string;
@@ -119,6 +120,13 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
     3,
     60,
   );
+  const problemThreshold = parsePositiveInt(
+    config.PRONUNCIATION_PROBLEM_THRESHOLD,
+    90,
+    'PRONUNCIATION_PROBLEM_THRESHOLD',
+    60,
+    98,
+  );
 
   return {
     NODE_ENV: nodeEnv as ValidatedEnv['NODE_ENV'],
@@ -134,8 +142,11 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
     AZURE_SPEECH_REGION: String(config.AZURE_SPEECH_REGION ?? '').trim(),
     AZURE_SPEECH_ENDPOINT: String(config.AZURE_SPEECH_ENDPOINT ?? '').trim(),
     AZURE_SPEECH_TIMEOUT_MS: azureTimeoutMs,
+    PRONUNCIATION_PROBLEM_THRESHOLD: problemThreshold,
     GEMINI_API_KEY: String(config.GEMINI_API_KEY ?? '').trim(),
-    GEMINI_MODEL: String(config.GEMINI_MODEL ?? 'gemini-2.5-flash').trim() || 'gemini-2.5-flash',
+    GEMINI_MODEL:
+      String(config.GEMINI_MODEL ?? 'gemini-3.5-flash-lite').trim() ||
+      'gemini-3.5-flash-lite',
     GEMINI_ENDPOINT: String(config.GEMINI_ENDPOINT ?? '').trim(),
     GEMINI_TIMEOUT_MS: geminiTimeoutMs,
     DAILY_PRONUNCIATION_LIMIT: dailyPronLimit,
