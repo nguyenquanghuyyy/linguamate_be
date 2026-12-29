@@ -8,6 +8,7 @@ import {
   Param,
   Post,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import {
   CurrentUser,
   type AuthenticatedUser,
@@ -40,6 +41,7 @@ export class AiTutorController {
     return this.aiTutorService.deleteThread(user.userId, id);
   }
 
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @Post('ask')
   askQuestion(

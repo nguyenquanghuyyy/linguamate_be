@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { VocabularyMemoryStatus } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { VocabularyQuestionType } from './dto/vocabulary.dto';
@@ -187,5 +187,49 @@ describe('VocabularyService', () => {
       nextIntervalLabelVi: '2 phút',
     });
     expect(prisma.userWordProgress.upsert).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects duplicate wordIds in submitQuiz to prevent score/count manipulation', async () => {
+    await expect(
+      service.submitQuiz('user-1', {
+        answers: [
+          {
+            wordId: 'w-1',
+            questionType: VocabularyQuestionType.FILL_BLANK,
+            userAnswer: 'schedule',
+          },
+          {
+            wordId: 'w-1',
+            questionType: VocabularyQuestionType.FILL_BLANK,
+            userAnswer: 'schedule',
+          },
+        ],
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('combines favoritesOnly, srsLevel, and reviewOnly into one userProgresses filter without overwriting', async () => {
+    prisma.vocabularyWord.findMany.mockResolvedValue([]);
+
+    await service.listWords('user-1', {
+      favoritesOnly: 'true',
+      srsLevel: 2,
+      reviewOnly: 'true',
+    });
+
+    expect(prisma.vocabularyWord.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          userProgresses: {
+            some: expect.objectContaining({
+              userId: 'user-1',
+              isFavorite: true,
+              srsLevel: 2,
+              OR: expect.any(Array),
+            }),
+          },
+        }),
+      }),
+    );
   });
 });

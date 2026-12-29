@@ -25,6 +25,7 @@ describe('VoiceConversationService & GeminiLive PCM/WAV helpers', () => {
       findUnique: jest.Mock;
       findUniqueOrThrow: jest.Mock;
       update: jest.Mock;
+      updateMany: jest.Mock;
     };
     voiceConversationMessage: {
       create: jest.Mock;
@@ -57,6 +58,7 @@ describe('VoiceConversationService & GeminiLive PCM/WAV helpers', () => {
         findUnique: jest.fn(),
         findUniqueOrThrow: jest.fn(),
         update: jest.fn(),
+        updateMany: jest.fn(),
       },
       voiceConversationMessage: {
         create: jest.fn(),
@@ -85,7 +87,9 @@ describe('VoiceConversationService & GeminiLive PCM/WAV helpers', () => {
         geminiLimit: 30,
         geminiRemaining: 29,
       }),
-      consumeGeminiQuotaOrThrow: jest.fn().mockResolvedValue({}),
+      consumeGeminiQuotaOrThrow: jest
+        .fn()
+        .mockResolvedValue({ usageDate: '2026-12-29' }),
       refundGeminiQuota: jest.fn().mockResolvedValue(undefined),
     };
 
@@ -164,7 +168,10 @@ describe('VoiceConversationService & GeminiLive PCM/WAV helpers', () => {
       }),
     ).rejects.toThrow(BadGatewayException);
 
-    expect(dailyQuota.refundGeminiQuota).toHaveBeenCalledWith('user-1');
+    expect(dailyQuota.refundGeminiQuota).toHaveBeenCalledWith(
+      'user-1',
+      '2026-12-29',
+    );
   });
 
   it('closes live socket and records VOICE_CONVERSATION LearningActivity when ending session with user turns', async () => {
@@ -180,7 +187,8 @@ describe('VoiceConversationService & GeminiLive PCM/WAV helpers', () => {
         { id: 'm2', role: MessageRole.USER, transcript: 'One coffee please.' },
       ],
     });
-    prisma.voiceConversationSession.update.mockResolvedValue({
+    prisma.voiceConversationSession.updateMany.mockResolvedValue({ count: 1 });
+    prisma.voiceConversationSession.findUniqueOrThrow.mockResolvedValue({
       id: 'sess-1',
       topic: ConversationTopic.DAILY_LIFE,
       scenarioCode: 'SCEN-DAILY-COFFEE',
@@ -195,5 +203,28 @@ describe('VoiceConversationService & GeminiLive PCM/WAV helpers', () => {
     expect(geminiLive.closeSession).toHaveBeenCalledWith('sess-1');
     expect(prisma.learningActivity.create).toHaveBeenCalledTimes(1);
     expect(res.session.status).toBe(ConversationSessionStatus.ENDED);
+  });
+
+  it('does not create duplicate LearningActivity if concurrent endSession already ended the session', async () => {
+    prisma.voiceConversationSession.findUnique.mockResolvedValue({
+      id: 'sess-1',
+      userId: 'user-1',
+      topic: ConversationTopic.DAILY_LIFE,
+      scenarioCode: 'SCEN-DAILY-COFFEE',
+      scenarioTitleVi: 'Gọi đồ uống',
+      status: ConversationSessionStatus.ACTIVE,
+      messages: [
+        { id: 'm1', role: MessageRole.USER, transcript: 'Hello' },
+      ],
+    });
+    prisma.voiceConversationSession.updateMany.mockResolvedValue({ count: 0 });
+    prisma.voiceConversationSession.findUniqueOrThrow.mockResolvedValue({
+      id: 'sess-1',
+      status: ConversationSessionStatus.ENDED,
+      messages: [],
+    });
+
+    await service.endSession('user-1', 'sess-1');
+    expect(prisma.learningActivity.create).not.toHaveBeenCalled();
   });
 });

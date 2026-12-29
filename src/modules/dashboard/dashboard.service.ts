@@ -156,9 +156,20 @@ export class DashboardService {
         orderBy: { createdAt: 'desc' },
       }),
       this.dailyQuota.getQuotaStatus(userId),
-      this.prisma.vocabularyWord.count({ where: { isActive: true } }),
+      this.prisma.vocabularyWord.count({
+        where: {
+          isActive: true,
+          topic: { isActive: true, category: { isActive: true } },
+        },
+      }),
       this.prisma.userWordProgress.findMany({
-        where: { userId, word: { isActive: true } },
+        where: {
+          userId,
+          word: {
+            isActive: true,
+            topic: { isActive: true, category: { isActive: true } },
+          },
+        },
         select: {
           isFavorite: true,
           memoryStatus: true,
@@ -172,9 +183,14 @@ export class DashboardService {
         _count: { _all: true },
         _avg: { scorePercent: true },
       }),
-      this.prisma.grammarLesson.count({ where: { isActive: true } }),
+      this.prisma.grammarLesson.count({
+        where: { isActive: true, group: { isActive: true } },
+      }),
       this.prisma.userGrammarProgress.findMany({
-        where: { userId, lesson: { isActive: true } },
+        where: {
+          userId,
+          lesson: { isActive: true, group: { isActive: true } },
+        },
         select: {
           masteryStatus: true,
         },

@@ -56,8 +56,8 @@ export class GeminiRestProvider implements IGeminiProvider {
   constructor(configService: ConfigService) {
     this.apiKey = configService.get<string>('GEMINI_API_KEY', '').trim();
     this.model =
-      configService.get<string>('GEMINI_MODEL', 'gemini-2.5-flash').trim() ||
-      'gemini-2.5-flash';
+      configService.get<string>('GEMINI_MODEL', 'gemini-3.5-flash-lite').trim() ||
+      'gemini-3.5-flash-lite';
     this.customEndpoint = configService
       .get<string>('GEMINI_ENDPOINT', '')
       .trim();

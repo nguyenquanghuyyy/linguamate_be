@@ -120,8 +120,11 @@ export class VoiceConversationService {
         ],
       });
     } catch (err) {
+      const safeErrMsg = (
+        err instanceof Error ? err.message : 'connection error'
+      ).replace(/key=[^&\s]+/gi, 'key=[REDACTED]');
       this.logger.warn(
-        `Initial Gemini Live socket warm-up deferred for session ${session.id}: ${String(err)}`,
+        `Initial Gemini Live socket warm-up deferred for session ${session.id}: ${safeErrMsg}`,
       );
     }
 
@@ -147,7 +150,7 @@ export class VoiceConversationService {
       where: { id: params.sessionId },
       include: {
         messages: {
-          orderBy: { createdAt: 'asc' },
+          orderBy: { createdAt: 'desc' },
           take: 20,
         },
       },
@@ -176,7 +179,10 @@ export class VoiceConversationService {
     const pcm16kBuffer = normalized.wavBuffer.subarray(44);
 
     // Kiểm tra và trừ 1 lượt hạn mức AI trong ngày ở Backend
-    await this.dailyQuota.consumeGeminiQuotaOrThrow(params.userId);
+    const consumedQuota = await this.dailyQuota.consumeGeminiQuotaOrThrow(
+      params.userId,
+    );
+    const consumedUsageDate = consumedQuota.usageDate;
 
     const scenario =
       findScenarioByCode(session.scenarioCode) ?? CONVERSATION_SCENARIOS[0];
@@ -185,19 +191,23 @@ export class VoiceConversationService {
       session.level,
     );
 
+    const recentMessagesAsc = [...session.messages].reverse();
+
     let liveTurn;
     try {
       liveTurn = await this.geminiLive.sendAudioTurn({
         sessionId: session.id,
         systemInstruction,
         pcm16kBuffer,
-        history: session.messages.map((m) => ({
+        history: recentMessagesAsc.map((m) => ({
           role: m.role,
           transcript: m.transcript,
         })),
       });
     } catch (err) {
-      await this.dailyQuota.refundGeminiQuota(params.userId).catch(() => {});
+      await this.dailyQuota
+        .refundGeminiQuota(params.userId, consumedUsageDate)
+        .catch(() => {});
       throw err;
     }
 
@@ -205,46 +215,54 @@ export class VoiceConversationService {
       liveTurn.userTranscript || '(Không nghe rõ câu nói — đã gửi âm thanh)';
     const assistantTranscript = liveTurn.assistantTranscript;
 
-    const saved = await this.prisma.$transaction(async (tx) => {
-      const userMsg = await tx.voiceConversationMessage.create({
-        data: {
-          sessionId: session.id,
-          role: MessageRole.USER,
-          transcript: userTranscript,
-          durationSeconds: normalized.durationSeconds,
-        },
-      });
-
-      const aiDurationSec = Number(
-        (
-          Math.max(0, liveTurn.assistantWavBuffer.length - 44) /
-          (24000 * 2)
-        ).toFixed(1),
-      );
-
-      const assistantMsg = await tx.voiceConversationMessage.create({
-        data: {
-          sessionId: session.id,
-          role: MessageRole.ASSISTANT,
-          transcript: assistantTranscript,
-          durationSeconds: aiDurationSec,
-        },
-      });
-
-      const updatedSession = await tx.voiceConversationSession.update({
-        where: { id: session.id },
-        data: {
-          turnCount: { increment: 1 },
-          totalDurationSeconds: {
-            increment: Number(
-              (normalized.durationSeconds + aiDurationSec).toFixed(1),
-            ),
+    let saved;
+    try {
+      saved = await this.prisma.$transaction(async (tx) => {
+        const userMsg = await tx.voiceConversationMessage.create({
+          data: {
+            sessionId: session.id,
+            role: MessageRole.USER,
+            transcript: userTranscript,
+            durationSeconds: normalized.durationSeconds,
           },
-        },
-      });
+        });
 
-      return { userMsg, assistantMsg, updatedSession };
-    });
+        const aiDurationSec = Number(
+          (
+            Math.max(0, liveTurn.assistantWavBuffer.length - 44) /
+            (24000 * 2)
+          ).toFixed(1),
+        );
+
+        const assistantMsg = await tx.voiceConversationMessage.create({
+          data: {
+            sessionId: session.id,
+            role: MessageRole.ASSISTANT,
+            transcript: assistantTranscript,
+            durationSeconds: aiDurationSec,
+          },
+        });
+
+        const updatedSession = await tx.voiceConversationSession.update({
+          where: { id: session.id },
+          data: {
+            turnCount: { increment: 1 },
+            totalDurationSeconds: {
+              increment: Number(
+                (normalized.durationSeconds + aiDurationSec).toFixed(1),
+              ),
+            },
+          },
+        });
+
+        return { userMsg, assistantMsg, updatedSession };
+      });
+    } catch (dbErr) {
+      await this.dailyQuota
+        .refundGeminiQuota(params.userId, consumedUsageDate)
+        .catch(() => {});
+      throw dbErr;
+    }
 
     const quota = await this.dailyQuota.getQuotaStatus(params.userId);
     const assistantAudioDataUrl =
@@ -312,7 +330,8 @@ export class VoiceConversationService {
     }
 
     this.aiTutorService.assertConfigured();
-    await this.dailyQuota.consumeGeminiQuotaOrThrow(userId);
+    const consumedQuota = await this.dailyQuota.consumeGeminiQuotaOrThrow(userId);
+    const consumedUsageDate = consumedQuota.usageDate;
 
     const prevAiMsg = [...session.messages.slice(0, msgIndex)]
       .reverse()
@@ -328,16 +347,25 @@ export class VoiceConversationService {
         learnerUtterance: targetMsg.transcript,
       });
     } catch (err) {
-      await this.dailyQuota.refundGeminiQuota(userId).catch(() => {});
+      await this.dailyQuota
+        .refundGeminiQuota(userId, consumedUsageDate)
+        .catch(() => {});
       throw err;
     }
 
-    await this.prisma.voiceConversationMessage.update({
-      where: { id: targetMsg.id },
-      data: {
-        suggestionJson: suggestion as unknown as Prisma.InputJsonValue,
-      },
-    });
+    try {
+      await this.prisma.voiceConversationMessage.update({
+        where: { id: targetMsg.id },
+        data: {
+          suggestionJson: suggestion as unknown as Prisma.InputJsonValue,
+        },
+      });
+    } catch (dbErr) {
+      await this.dailyQuota
+        .refundGeminiQuota(userId, consumedUsageDate)
+        .catch(() => {});
+      throw dbErr;
+    }
 
     const quota = await this.dailyQuota.getQuotaStatus(userId);
 
@@ -384,19 +412,27 @@ export class VoiceConversationService {
         : `Phiên hội thoại "${session.scenarioTitleVi}" đã kết thúc (chưa có lượt nói của học viên).`;
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const endedSession = await tx.voiceConversationSession.update({
-        where: { id: sessionId },
+      // Chốt trạng thái ENDED một cách nguyên tử để tránh race condition tạo trùng LearningActivity
+      const transitioned = await tx.voiceConversationSession.updateMany({
+        where: {
+          id: sessionId,
+          status: ConversationSessionStatus.ACTIVE,
+        },
         data: {
           status: ConversationSessionStatus.ENDED,
           endedAt: new Date(),
           summaryVi,
         },
+      });
+
+      const endedSession = await tx.voiceConversationSession.findUniqueOrThrow({
+        where: { id: sessionId },
         include: {
           messages: { orderBy: { createdAt: 'asc' } },
         },
       });
 
-      if (userTurns > 0) {
+      if (transitioned.count === 1 && userTurns > 0) {
         await tx.learningActivity.create({
           data: {
             userId,

@@ -114,8 +114,10 @@ export class DailyQuotaService {
     return this.getQuotaStatus(userId);
   }
 
-  async refundPronunciationQuota(userId: string): Promise<void> {
-    const usageDate = this.getVietnamDateKey();
+  async refundPronunciationQuota(
+    userId: string,
+    usageDate = this.getVietnamDateKey(),
+  ): Promise<void> {
     await this.prisma.dailyUsageQuota.updateMany({
       where: {
         userId,
@@ -171,8 +173,10 @@ export class DailyQuotaService {
     return this.getQuotaStatus(userId);
   }
 
-  async refundGeminiQuota(userId: string): Promise<void> {
-    const usageDate = this.getVietnamDateKey();
+  async refundGeminiQuota(
+    userId: string,
+    usageDate = this.getVietnamDateKey(),
+  ): Promise<void> {
     await this.prisma.dailyUsageQuota.updateMany({
       where: {
         userId,

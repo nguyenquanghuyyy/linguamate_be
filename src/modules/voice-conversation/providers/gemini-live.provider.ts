@@ -126,6 +126,7 @@ interface LiveConnectionEntry {
 }
 
 const IDLE_SESSION_TTL_MS = 10 * 60 * 1000;
+const MAX_ACTIVE_LIVE_SESSIONS = 100;
 
 @Injectable()
 export class GeminiLiveWsProvider
@@ -213,9 +214,26 @@ export class GeminiLiveWsProvider
     await this.createAndSetupSocket(input);
   }
 
+  private evictOldestIdleSessionIfNeeded(): void {
+    if (this.sessions.size < MAX_ACTIVE_LIVE_SESSIONS) {
+      return;
+    }
+    for (const [sid, entry] of this.sessions.entries()) {
+      if (!entry.activeTurn) {
+        this.closeSession(sid);
+        return;
+      }
+    }
+    throw new ServiceUnavailableException(
+      'Máy chủ hội thoại giọng nói đang đạt giới hạn kết nối đồng thời. Vui lòng thử lại sau ít phút.',
+    );
+  }
+
   private createAndSetupSocket(
     input: OpenLiveSessionInput,
   ): Promise<LiveConnectionEntry> {
+    this.evictOldestIdleSessionIfNeeded();
+
     return new Promise<LiveConnectionEntry>((resolve, reject) => {
       const ws = new WebSocket(this.buildWsUrl());
       let setupDone = false;

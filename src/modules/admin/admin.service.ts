@@ -242,6 +242,16 @@ export class AdminService {
       throw new NotFoundException('Không tìm thấy chủ đề từ vựng.');
     }
 
+    if (dto.categoryId) {
+      const category = await this.prisma.vocabularyCategory.findUnique({
+        where: { id: dto.categoryId },
+        select: { id: true },
+      });
+      if (!category) {
+        throw new BadRequestException('Nhóm chủ điểm từ vựng không tồn tại.');
+      }
+    }
+
     const topic = await this.prisma.vocabularyTopic.update({
       where: { id },
       data: {
@@ -320,6 +330,16 @@ export class AdminService {
     });
     if (!existing) {
       throw new NotFoundException('Không tìm thấy từ vựng cần cập nhật.');
+    }
+
+    if (dto.topicId) {
+      const topic = await this.prisma.vocabularyTopic.findUnique({
+        where: { id: dto.topicId },
+        select: { id: true },
+      });
+      if (!topic) {
+        throw new BadRequestException('Chủ đề từ vựng không tồn tại.');
+      }
     }
 
     const word = await this.prisma.vocabularyWord.update({
@@ -416,6 +436,16 @@ export class AdminService {
     });
     if (!existing) {
       throw new NotFoundException('Không tìm thấy bài học ngữ pháp.');
+    }
+
+    if (dto.groupId) {
+      const group = await this.prisma.grammarGroup.findUnique({
+        where: { id: dto.groupId },
+        select: { id: true },
+      });
+      if (!group) {
+        throw new BadRequestException('Nhóm ngữ pháp không tồn tại.');
+      }
     }
 
     const lesson = await this.prisma.grammarLesson.update({
@@ -527,7 +557,23 @@ export class AdminService {
       throw new NotFoundException('Không tìm thấy bài tập ngữ pháp.');
     }
 
+    if (dto.lessonId) {
+      const lesson = await this.prisma.grammarLesson.findUnique({
+        where: { id: dto.lessonId },
+        select: { id: true },
+      });
+      if (!lesson) {
+        throw new BadRequestException('Bài học ngữ pháp không tồn tại.');
+      }
+    }
+
     const nextType = dto.questionType ?? existing.questionType;
+    const nextCorrectAnswer = dto.correctAnswer?.trim() ?? existing.correctAnswer;
+    const cleanedAccepted =
+      dto.acceptedAnswers !== undefined
+        ? dto.acceptedAnswers.map((a) => a.trim()).filter(Boolean)
+        : undefined;
+
     const exercise = await this.prisma.grammarExercise.update({
       where: { id },
       data: {
@@ -543,12 +589,12 @@ export class AdminService {
             : undefined,
         correctAnswer: dto.correctAnswer?.trim(),
         acceptedAnswers:
-          dto.acceptedAnswers !== undefined
-            ? (dto.acceptedAnswers
-                .map((a) => a.trim())
-                .filter(Boolean) as unknown as Prisma.InputJsonValue)
+          cleanedAccepted !== undefined
+            ? ((cleanedAccepted.length > 0
+                ? cleanedAccepted
+                : [nextCorrectAnswer]) as unknown as Prisma.InputJsonValue)
             : dto.correctAnswer !== undefined
-              ? ([dto.correctAnswer.trim()] as unknown as Prisma.InputJsonValue)
+              ? ([nextCorrectAnswer] as unknown as Prisma.InputJsonValue)
               : undefined,
         explanationVi: dto.explanationVi?.trim(),
         relatedRuleVi: dto.relatedRuleVi?.trim(),

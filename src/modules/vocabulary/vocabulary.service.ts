@@ -55,6 +55,14 @@ interface RawUserProgress {
   lastReviewedAt: Date | null;
 }
 
+const ACTIVE_WORD_WHERE: Prisma.VocabularyWordWhereInput = {
+  isActive: true,
+  topic: {
+    isActive: true,
+    category: { isActive: true },
+  },
+};
+
 @Injectable()
 export class VocabularyService {
   constructor(private readonly prisma: PrismaService) {}
@@ -86,12 +94,12 @@ export class VocabularyService {
   async getSrsSummary(userId: string) {
     const now = new Date();
     const [totalWords, progresses] = await Promise.all([
-      this.prisma.vocabularyWord.count({ where: { isActive: true } }),
+      this.prisma.vocabularyWord.count({ where: ACTIVE_WORD_WHERE }),
       this.prisma.userWordProgress.findMany({
         where: {
           userId,
           srsLevel: { gte: 1 },
-          word: { isActive: true },
+          word: ACTIVE_WORD_WHERE,
         },
         select: {
           srsLevel: true,
@@ -174,7 +182,7 @@ export class VocabularyService {
     }
 
     const allWords = await this.prisma.vocabularyWord.findMany({
-      where: { isActive: true },
+      where: ACTIVE_WORD_WHERE,
       orderBy: [{ topic: { sortOrder: 'asc' } }, { sortOrder: 'asc' }],
       include: {
         topic: {
@@ -330,7 +338,7 @@ export class VocabularyService {
         },
       }),
       this.prisma.userWordProgress.findMany({
-        where: { userId, word: { isActive: true } },
+        where: { userId, word: ACTIVE_WORD_WHERE },
         select: {
           wordId: true,
           isFavorite: true,
@@ -340,7 +348,7 @@ export class VocabularyService {
           needsReview: true,
         },
       }),
-      this.prisma.vocabularyWord.count({ where: { isActive: true } }),
+      this.prisma.vocabularyWord.count({ where: ACTIVE_WORD_WHERE }),
     ]);
 
     const progressMap = new Map(userProgresses.map((p) => [p.wordId, p]));
@@ -413,8 +421,27 @@ export class VocabularyService {
     const reviewOnly = query.reviewOnly === 'true';
     const keyword = query.search?.trim();
 
+    const progressFilter: Prisma.UserWordProgressWhereInput = {
+      userId,
+      ...(favoritesOnly ? { isFavorite: true } : {}),
+      ...(query.srsLevel !== undefined ? { srsLevel: query.srsLevel } : {}),
+      ...(reviewOnly
+        ? {
+            OR: [
+              { needsReview: true },
+              {
+                srsLevel: { gte: 1 },
+                nextReviewAt: { lte: now },
+              },
+            ],
+          }
+        : {}),
+    };
+    const hasProgressFilter =
+      favoritesOnly || query.srsLevel !== undefined || reviewOnly;
+
     const where: Prisma.VocabularyWordWhereInput = {
-      isActive: true,
+      ...ACTIVE_WORD_WHERE,
       ...(query.topicId ? { topicId: query.topicId } : {}),
       ...(keyword
         ? {
@@ -424,33 +451,10 @@ export class VocabularyService {
             ],
           }
         : {}),
-      ...(favoritesOnly
+      ...(hasProgressFilter
         ? {
             userProgresses: {
-              some: { userId, isFavorite: true },
-            },
-          }
-        : {}),
-      ...(query.srsLevel !== undefined
-        ? {
-            userProgresses: {
-              some: { userId, srsLevel: query.srsLevel },
-            },
-          }
-        : {}),
-      ...(reviewOnly
-        ? {
-            userProgresses: {
-              some: {
-                userId,
-                OR: [
-                  { needsReview: true },
-                  {
-                    srsLevel: { gte: 1 },
-                    nextReviewAt: { lte: now },
-                  },
-                ],
-              },
+              some: progressFilter,
             },
           }
         : {}),
@@ -515,7 +519,7 @@ export class VocabularyService {
    */
   async getWordDetail(userId: string, wordId: string) {
     const w = await this.prisma.vocabularyWord.findFirst({
-      where: { id: wordId, isActive: true },
+      where: { id: wordId, ...ACTIVE_WORD_WHERE },
       include: {
         topic: {
           select: {
@@ -566,7 +570,7 @@ export class VocabularyService {
     dto: ToggleFavoriteDto,
   ) {
     const word = await this.prisma.vocabularyWord.findFirst({
-      where: { id: wordId, isActive: true },
+      where: { id: wordId, ...ACTIVE_WORD_WHERE },
       select: { id: true },
     });
     if (!word) {
@@ -607,7 +611,7 @@ export class VocabularyService {
     dto: FlashcardReviewDto,
   ) {
     const word = await this.prisma.vocabularyWord.findFirst({
-      where: { id: wordId, isActive: true },
+      where: { id: wordId, ...ACTIVE_WORD_WHERE },
       select: { id: true, code: true, word: true, topicId: true },
     });
     if (!word) {
@@ -714,7 +718,7 @@ export class VocabularyService {
     }
 
     const allWords = await this.prisma.vocabularyWord.findMany({
-      where: { isActive: true },
+      where: ACTIVE_WORD_WHERE,
       select: { id: true, word: true, meaningVi: true },
     });
 
@@ -779,9 +783,29 @@ export class VocabularyService {
    */
   async submitQuiz(userId: string, dto: SubmitQuizDto) {
     const wordIds = Array.from(new Set(dto.answers.map((a) => a.wordId)));
+    if (wordIds.length !== dto.answers.length) {
+      throw new BadRequestException(
+        'Danh sách câu trả lời không được chứa từ vựng trùng lặp.',
+      );
+    }
+
+    if (dto.topicId) {
+      const topic = await this.prisma.vocabularyTopic.findFirst({
+        where: {
+          id: dto.topicId,
+          isActive: true,
+          category: { isActive: true },
+        },
+        select: { id: true },
+      });
+      if (!topic) {
+        throw new BadRequestException('Chủ đề từ vựng không hợp lệ.');
+      }
+    }
+
     const [words, existingProgresses] = await Promise.all([
       this.prisma.vocabularyWord.findMany({
-        where: { id: { in: wordIds }, isActive: true },
+        where: { id: { in: wordIds }, ...ACTIVE_WORD_WHERE },
       }),
       this.prisma.userWordProgress.findMany({
         where: { userId, wordId: { in: wordIds } },

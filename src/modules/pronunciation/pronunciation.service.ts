@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   HttpException,
   Inject,
@@ -55,6 +56,8 @@ const ATTEMPT_SELECT = {
 
 @Injectable()
 export class PronunciationService {
+  private readonly explainingAttemptIds = new Set<string>();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly sampleSentencesService: SampleSentencesService,
@@ -103,6 +106,7 @@ export class PronunciationService {
     let quotaStatus = await this.dailyQuota.consumePronunciationQuotaOrThrow(
       params.userId,
     );
+    const consumedUsageDate = quotaStatus.usageDate;
 
     // 5. Gửi audio chuẩn hóa sang Azure AI Speech
     let azureResult;
@@ -115,7 +119,10 @@ export class PronunciationService {
     } catch (error) {
       // Hoàn lại 1 lượt nếu lỗi không phải do dữ liệu người dùng (timeout 504, 502, 503, Azure 429)
       if (!(error instanceof BadRequestException)) {
-        await this.dailyQuota.refundPronunciationQuota(params.userId);
+        await this.dailyQuota.refundPronunciationQuota(
+          params.userId,
+          consumedUsageDate,
+        );
       }
       throw error;
     }
@@ -178,7 +185,7 @@ export class PronunciationService {
       });
     } catch (dbError) {
       await this.dailyQuota
-        .refundPronunciationQuota(params.userId)
+        .refundPronunciationQuota(params.userId, consumedUsageDate)
         .catch(() => {});
       throw dbError;
     }
@@ -253,91 +260,109 @@ export class PronunciationService {
       };
     }
 
-    // Kiểm tra khóa Gemini trước khi trừ quota học viên
-    try {
-      this.aiTutorService.assertConfigured();
-    } catch (configError) {
-      const msg =
-        configError instanceof HttpException
-          ? configError.message
-          : 'Phần giải thích AI tạm thời không khả dụng.';
-      await this.prisma.pronunciationAttempt.update({
-        where: { id: attempt.id },
-        data: {
-          aiExplanationStatus: AiExplanationStatus.FAILED,
-          aiErrorMessage: msg,
-        },
-      });
-      throw configError;
+    // Chống gửi đồng thời 2 yêu cầu giải thích cho cùng 1 bản ghi làm tốn gấp đôi lượt Gemini
+    if (this.explainingAttemptIds.has(attempt.id)) {
+      throw new ConflictException(
+        'Hệ thống đang tạo phần giải thích cho lần luyện này. Vui lòng chờ giây lát.',
+      );
     }
 
-    // Kiểm tra & trừ 1 lượt giải thích Gemini trong ngày ở Backend
-    await this.dailyQuota.consumeGeminiQuotaOrThrow(userId);
-
-    const words = Array.isArray(attempt.wordAssessments)
-      ? (attempt.wordAssessments as unknown as WordAssessmentItem[])
-      : [];
-
-    let explanationText: string;
+    this.explainingAttemptIds.add(attempt.id);
     try {
-      const result = await this.aiTutorService.explainPronunciation({
-        referenceText: attempt.sentence.content,
-        phoneticIpa: attempt.sentence.phoneticIpa,
-        vietnameseMeaning: attempt.sentence.vietnameseMeaning,
-        focusSounds: attempt.sentence.focusSounds,
-        learnerLevel: attempt.user.englishLevel,
-        recognizedText: attempt.recognizedText,
-        accuracyScore: attempt.accuracyScore,
-        fluencyScore: attempt.fluencyScore,
-        completenessScore: attempt.completenessScore,
-        pronunciationScore: attempt.pronunciationScore,
-        words,
-      });
-      explanationText = result.text;
-    } catch (geminiError) {
-      // Hoàn lại lượt giải thích của học viên khi dịch vụ Gemini lỗi/timeout/hết quota
-      await this.dailyQuota.refundGeminiQuota(userId).catch(() => {});
+      // Kiểm tra khóa Gemini trước khi trừ quota học viên
+      try {
+        this.aiTutorService.assertConfigured();
+      } catch (configError) {
+        const msg =
+          configError instanceof HttpException
+            ? configError.message
+            : 'Phần giải thích AI tạm thời không khả dụng.';
+        await this.prisma.pronunciationAttempt.update({
+          where: { id: attempt.id },
+          data: {
+            aiExplanationStatus: AiExplanationStatus.FAILED,
+            aiErrorMessage: msg,
+          },
+        });
+        throw configError;
+      }
 
-      const errorMessage =
-        geminiError instanceof HttpException
-          ? geminiError.message
-          : 'Phần giải thích AI tạm thời không khả dụng. Điểm Azure của bạn vẫn được lưu nguyên vẹn.';
+      // Kiểm tra & trừ 1 lượt giải thích Gemini trong ngày ở Backend
+      const consumedQuota =
+        await this.dailyQuota.consumeGeminiQuotaOrThrow(userId);
+      const consumedUsageDate = consumedQuota.usageDate;
 
-      // Chỉ cập nhật trạng thái AI trên bản ghi cũ; tuyệt đối không làm mất điểm Azure
-      await this.prisma.pronunciationAttempt.update({
-        where: { id: attempt.id },
-        data: {
-          aiExplanationStatus: AiExplanationStatus.FAILED,
-          aiErrorMessage: errorMessage,
-        },
-      });
+      const words = Array.isArray(attempt.wordAssessments)
+        ? (attempt.wordAssessments as unknown as WordAssessmentItem[])
+        : [];
 
-      throw geminiError;
+      let explanationText: string;
+      try {
+        const result = await this.aiTutorService.explainPronunciation({
+          referenceText: attempt.sentence.content,
+          phoneticIpa: attempt.sentence.phoneticIpa,
+          vietnameseMeaning: attempt.sentence.vietnameseMeaning,
+          focusSounds: attempt.sentence.focusSounds,
+          learnerLevel: attempt.user.englishLevel,
+          recognizedText: attempt.recognizedText,
+          accuracyScore: attempt.accuracyScore,
+          fluencyScore: attempt.fluencyScore,
+          completenessScore: attempt.completenessScore,
+          pronunciationScore: attempt.pronunciationScore,
+          words,
+        });
+        explanationText = result.text;
+      } catch (geminiError) {
+        // Hoàn lại lượt giải thích của học viên khi dịch vụ Gemini lỗi/timeout/hết quota
+        await this.dailyQuota
+          .refundGeminiQuota(userId, consumedUsageDate)
+          .catch(() => {});
+
+        const errorMessage =
+          geminiError instanceof HttpException
+            ? geminiError.message
+            : 'Phần giải thích AI tạm thời không khả dụng. Điểm Azure của bạn vẫn được lưu nguyên vẹn.';
+
+        // Chỉ cập nhật trạng thái AI trên bản ghi cũ; tuyệt đối không làm mất điểm Azure
+        await this.prisma.pronunciationAttempt.update({
+          where: { id: attempt.id },
+          data: {
+            aiExplanationStatus: AiExplanationStatus.FAILED,
+            aiErrorMessage: errorMessage,
+          },
+        });
+
+        throw geminiError;
+      }
+
+      let updatedAttempt;
+      try {
+        updatedAttempt = await this.prisma.pronunciationAttempt.update({
+          where: { id: attempt.id },
+          data: {
+            aiExplanationStatus: AiExplanationStatus.COMPLETED,
+            aiExplanationVi: explanationText,
+            aiExplainedAt: new Date(),
+            aiErrorMessage: null,
+          },
+          select: ATTEMPT_SELECT,
+        });
+      } catch (dbError) {
+        await this.dailyQuota
+          .refundGeminiQuota(userId, consumedUsageDate)
+          .catch(() => {});
+        throw dbError;
+      }
+
+      const quota = await this.dailyQuota.getQuotaStatus(userId);
+      return {
+        attempt: this.formatAttemptResponse(updatedAttempt),
+        quota,
+        cached: false,
+      };
+    } finally {
+      this.explainingAttemptIds.delete(attempt.id);
     }
-
-    let updatedAttempt;
-    try {
-      updatedAttempt = await this.prisma.pronunciationAttempt.update({
-        where: { id: attempt.id },
-        data: {
-          aiExplanationStatus: AiExplanationStatus.COMPLETED,
-          aiExplanationVi: explanationText,
-          aiExplainedAt: new Date(),
-          aiErrorMessage: null,
-        },
-        select: ATTEMPT_SELECT,
-      });
-    } catch (dbError) {
-      await this.dailyQuota.refundGeminiQuota(userId).catch(() => {});
-      throw dbError;
-    }
-
-    const quota = await this.dailyQuota.getQuotaStatus(userId);
-    return {
-      attempt: this.formatAttemptResponse(updatedAttempt),
-      quota,
-      cached: false,
-    };
   }
 
   private formatAttemptResponse(

@@ -162,6 +162,7 @@ Hãy phân tích câu người học vừa nói và trả về ĐÚNG ĐỊNH D�
       include: {
         messages: {
           orderBy: { createdAt: 'asc' },
+          take: 200,
         },
       },
     });
@@ -248,7 +249,8 @@ Hãy phân tích câu người học vừa nói và trả về ĐÚNG ĐỊNH D�
     }
 
     // Trừ 1 lượt Gemini trong ngày ở Backend (atomic), tự hoàn lại nếu Gemini gặp sự cố
-    await dailyQuota.consumeGeminiQuotaOrThrow(userId);
+    const consumedQuota = await dailyQuota.consumeGeminiQuotaOrThrow(userId);
+    const consumedUsageDate = consumedQuota.usageDate;
 
     let answerText: string;
     try {
@@ -264,7 +266,9 @@ Hãy phân tích câu người học vừa nói và trả về ĐÚNG ĐỊNH D�
       });
       answerText = res.text;
     } catch (err) {
-      await dailyQuota.refundGeminiQuota(userId).catch(() => {});
+      await dailyQuota
+        .refundGeminiQuota(userId, consumedUsageDate)
+        .catch(() => {});
       throw err;
     }
 
@@ -274,38 +278,46 @@ Hãy phân tích câu người học vừa nói và trả về ĐÚNG ĐỊNH D�
         ? `${trimmedQuestion.slice(0, 57)}...`
         : trimmedQuestion;
 
-    const saved = await prisma.$transaction(async (tx) => {
-      const thread = existingThreadId
-        ? await tx.aiTutorThread.update({
-            where: { id: existingThreadId },
-            data: { updatedAt: new Date() },
-          })
-        : await tx.aiTutorThread.create({
-            data: {
-              userId,
-              title: autoTitle,
-              category,
-            },
-          });
+    let saved;
+    try {
+      saved = await prisma.$transaction(async (tx) => {
+        const thread = existingThreadId
+          ? await tx.aiTutorThread.update({
+              where: { id: existingThreadId },
+              data: { updatedAt: new Date() },
+            })
+          : await tx.aiTutorThread.create({
+              data: {
+                userId,
+                title: autoTitle,
+                category,
+              },
+            });
 
-      const userMessage = await tx.aiTutorMessage.create({
-        data: {
-          threadId: thread.id,
-          role: MessageRole.USER,
-          content: trimmedQuestion,
-        },
+        const userMessage = await tx.aiTutorMessage.create({
+          data: {
+            threadId: thread.id,
+            role: MessageRole.USER,
+            content: trimmedQuestion,
+          },
+        });
+
+        const assistantMessage = await tx.aiTutorMessage.create({
+          data: {
+            threadId: thread.id,
+            role: MessageRole.ASSISTANT,
+            content: answerText,
+          },
+        });
+
+        return { thread, userMessage, assistantMessage };
       });
-
-      const assistantMessage = await tx.aiTutorMessage.create({
-        data: {
-          threadId: thread.id,
-          role: MessageRole.ASSISTANT,
-          content: answerText,
-        },
-      });
-
-      return { thread, userMessage, assistantMessage };
-    });
+    } catch (dbErr) {
+      await dailyQuota
+        .refundGeminiQuota(userId, consumedUsageDate)
+        .catch(() => {});
+      throw dbErr;
+    }
 
     const quota = await dailyQuota.getQuotaStatus(userId);
 

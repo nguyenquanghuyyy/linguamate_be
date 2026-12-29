@@ -11,6 +11,8 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle } from '@nestjs/throttler';
+import { memoryStorage } from 'multer';
 import {
   CurrentUser,
   type AuthenticatedUser,
@@ -47,6 +49,7 @@ export class VoiceConversationController {
     return this.voiceConversationService.getSessionDetail(user.userId, id);
   }
 
+  @Throttle({ default: { limit: 10, ttl: 60000 } })
   @Post('sessions')
   startSession(
     @CurrentUser() user: AuthenticatedUser,
@@ -55,11 +58,13 @@ export class VoiceConversationController {
     return this.voiceConversationService.startSession(user.userId, dto);
   }
 
+  @Throttle({ default: { limit: 15, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @Post('sessions/:id/voice-turn')
   @UseInterceptors(
     FileInterceptor('audio', {
-      limits: { fileSize: MAX_UPLOAD_BYTES },
+      storage: memoryStorage(),
+      limits: { fileSize: MAX_UPLOAD_BYTES, files: 1 },
     }),
   )
   processVoiceTurn(
@@ -80,6 +85,7 @@ export class VoiceConversationController {
     });
   }
 
+  @Throttle({ default: { limit: 20, ttl: 60000 } })
   @HttpCode(HttpStatus.OK)
   @Post('sessions/:id/suggest')
   suggestExpression(

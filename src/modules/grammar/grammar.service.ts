@@ -66,7 +66,7 @@ export class GrammarService {
         },
       }),
       this.prisma.userGrammarProgress.findMany({
-        where: { userId, lesson: { isActive: true } },
+        where: { userId, lesson: { isActive: true, group: { isActive: true } } },
         select: {
           lessonId: true,
           masteryStatus: true,
@@ -167,7 +167,7 @@ export class GrammarService {
    */
   async getLessonDetail(userId: string, lessonId: string) {
     const lesson = await this.prisma.grammarLesson.findFirst({
-      where: { id: lessonId, isActive: true },
+      where: { id: lessonId, isActive: true, group: { isActive: true } },
       include: {
         group: {
           select: { id: true, code: true, nameEn: true, nameVi: true },
@@ -230,7 +230,7 @@ export class GrammarService {
    */
   async getLessonExercises(lessonId: string) {
     const lesson = await this.prisma.grammarLesson.findFirst({
-      where: { id: lessonId, isActive: true },
+      where: { id: lessonId, isActive: true, group: { isActive: true } },
       select: {
         id: true,
         code: true,
@@ -276,7 +276,7 @@ export class GrammarService {
     dto: SubmitGrammarLessonDto,
   ) {
     const lesson = await this.prisma.grammarLesson.findFirst({
-      where: { id: lessonId, isActive: true },
+      where: { id: lessonId, isActive: true, group: { isActive: true } },
       include: {
         exercises: {
           where: { isActive: true },
@@ -287,6 +287,12 @@ export class GrammarService {
 
     if (!lesson) {
       throw new NotFoundException('Không tìm thấy bài học ngữ pháp yêu cầu.');
+    }
+
+    if (lesson.exercises.length === 0) {
+      throw new BadRequestException(
+        'Bài học ngữ pháp này hiện chưa có bài tập nào đang hoạt động.',
+      );
     }
 
     const exerciseMap = new Map(lesson.exercises.map((e) => [e.id, e]));
