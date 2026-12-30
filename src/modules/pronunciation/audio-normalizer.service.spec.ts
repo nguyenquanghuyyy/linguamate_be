@@ -88,6 +88,8 @@ describe('AudioNormalizerService', () => {
     expect(inspected.numChannels).toBe(1);
     expect(inspected.sampleRate).toBe(16000);
     expect(inspected.bitsPerSample).toBe(16);
+    expect(inspected.dataOffset).toBeGreaterThanOrEqual(44);
+    expect(result.pcmBuffer.length).toBe(inspected.dataBytes);
 
     // Xác minh không để sót thư mục con nào trong thư mục tạm riêng tư
     const privateBaseDir = path.join(os.tmpdir(), 'linguamate-private-audio');

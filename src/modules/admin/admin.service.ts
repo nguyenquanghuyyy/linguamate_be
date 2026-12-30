@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { GrammarExerciseType, Prisma, UserRole } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { normalizeGrammarAnswer } from '../grammar/grammar.service';
 import {
   CreateGrammarExerciseDto,
   CreateGrammarLessonDto,
@@ -133,6 +134,7 @@ export class AdminService {
       throw new NotFoundException('Không tìm thấy câu mẫu cần cập nhật.');
     }
 
+    const trimmedAudioUrl = dto.audioUrl?.trim();
     const sentence = await this.prisma.sampleSentence.update({
       where: { id },
       data: {
@@ -143,7 +145,10 @@ export class AdminService {
         focusSounds: dto.focusSounds?.trim(),
         topic: dto.topic,
         level: dto.level,
-        audioUrl: dto.audioUrl?.trim(),
+        audioUrl:
+          trimmedAudioUrl && trimmedAudioUrl.length > 0
+            ? trimmedAudioUrl
+            : undefined,
         sortOrder: dto.sortOrder,
         isActive: dto.isActive,
       },
@@ -342,6 +347,7 @@ export class AdminService {
       }
     }
 
+    const trimmedWordAudioUrl = dto.audioUrl?.trim();
     const word = await this.prisma.vocabularyWord.update({
       where: { id },
       data: {
@@ -353,7 +359,10 @@ export class AdminService {
         explanationVi: dto.explanationVi?.trim(),
         exampleEn: dto.exampleEn?.trim(),
         exampleVi: dto.exampleVi?.trim(),
-        audioUrl: dto.audioUrl?.trim(),
+        audioUrl:
+          trimmedWordAudioUrl && trimmedWordAudioUrl.length > 0
+            ? trimmedWordAudioUrl
+            : undefined,
         sortOrder: dto.sortOrder,
         isActive: dto.isActive,
       },
@@ -505,20 +514,34 @@ export class AdminService {
       throw new BadRequestException('Bài học ngữ pháp không tồn tại.');
     }
 
-    if (
-      dto.questionType === GrammarExerciseType.MULTIPLE_CHOICE &&
-      (!dto.options || dto.options.length < 2)
-    ) {
-      throw new BadRequestException(
-        'Câu hỏi trắc nghiệm phải có ít nhất 2 phương án lựa chọn.',
+    const cleanedOptions = (dto.options ?? [])
+      .map((o) => o.trim())
+      .filter(Boolean);
+    const trimmedCorrect = dto.correctAnswer.trim();
+
+    if (dto.questionType === GrammarExerciseType.MULTIPLE_CHOICE) {
+      if (cleanedOptions.length < 2) {
+        throw new BadRequestException(
+          'Câu hỏi trắc nghiệm phải có ít nhất 2 phương án lựa chọn.',
+        );
+      }
+      const normCorrect = normalizeGrammarAnswer(trimmedCorrect);
+      const matchesOption = cleanedOptions.some(
+        (opt) => normalizeGrammarAnswer(opt) === normCorrect,
       );
+      if (!matchesOption) {
+        throw new BadRequestException(
+          'Đáp án chuẩn của câu hỏi trắc nghiệm phải khớp với một trong các phương án lựa chọn.',
+        );
+      }
     }
 
     const code = dto.code.trim().toUpperCase();
     const accepted =
       dto.acceptedAnswers && dto.acceptedAnswers.length > 0
         ? dto.acceptedAnswers.map((a) => a.trim()).filter(Boolean)
-        : [dto.correctAnswer.trim()];
+        : [trimmedCorrect];
+    const safeAccepted = accepted.length > 0 ? accepted : [trimmedCorrect];
 
     try {
       const exercise = await this.prisma.grammarExercise.create({
@@ -529,12 +552,11 @@ export class AdminService {
           promptVi: dto.promptVi.trim(),
           sentenceEn: dto.sentenceEn.trim(),
           options:
-            dto.questionType === GrammarExerciseType.MULTIPLE_CHOICE &&
-            dto.options
-              ? (dto.options as unknown as Prisma.InputJsonValue)
+            dto.questionType === GrammarExerciseType.MULTIPLE_CHOICE
+              ? (cleanedOptions as unknown as Prisma.InputJsonValue)
               : Prisma.JsonNull,
-          correctAnswer: dto.correctAnswer.trim(),
-          acceptedAnswers: accepted as unknown as Prisma.InputJsonValue,
+          correctAnswer: trimmedCorrect,
+          acceptedAnswers: safeAccepted as unknown as Prisma.InputJsonValue,
           explanationVi: dto.explanationVi.trim(),
           relatedRuleVi: dto.relatedRuleVi.trim(),
           extraExampleEn: dto.extraExampleEn.trim(),
@@ -569,6 +591,30 @@ export class AdminService {
 
     const nextType = dto.questionType ?? existing.questionType;
     const nextCorrectAnswer = dto.correctAnswer?.trim() ?? existing.correctAnswer;
+    const cleanedOptions =
+      dto.options !== undefined
+        ? dto.options.map((o) => o.trim()).filter(Boolean)
+        : Array.isArray(existing.options)
+          ? (existing.options as string[]).map((o) => String(o).trim()).filter(Boolean)
+          : [];
+
+    if (nextType === GrammarExerciseType.MULTIPLE_CHOICE) {
+      if (cleanedOptions.length < 2) {
+        throw new BadRequestException(
+          'Câu hỏi trắc nghiệm phải có ít nhất 2 phương án lựa chọn.',
+        );
+      }
+      const normCorrect = normalizeGrammarAnswer(nextCorrectAnswer);
+      const matchesOption = cleanedOptions.some(
+        (opt) => normalizeGrammarAnswer(opt) === normCorrect,
+      );
+      if (!matchesOption) {
+        throw new BadRequestException(
+          'Đáp án chuẩn của câu hỏi trắc nghiệm phải khớp với một trong các phương án lựa chọn.',
+        );
+      }
+    }
+
     const cleanedAccepted =
       dto.acceptedAnswers !== undefined
         ? dto.acceptedAnswers.map((a) => a.trim()).filter(Boolean)
@@ -582,11 +628,11 @@ export class AdminService {
         promptVi: dto.promptVi?.trim(),
         sentenceEn: dto.sentenceEn?.trim(),
         options:
-          dto.options !== undefined
-            ? nextType === GrammarExerciseType.MULTIPLE_CHOICE
-              ? (dto.options as unknown as Prisma.InputJsonValue)
-              : Prisma.JsonNull
-            : undefined,
+          nextType === GrammarExerciseType.MULTIPLE_CHOICE
+            ? dto.options !== undefined
+              ? (cleanedOptions as unknown as Prisma.InputJsonValue)
+              : undefined
+            : Prisma.JsonNull,
         correctAnswer: dto.correctAnswer?.trim(),
         acceptedAnswers:
           cleanedAccepted !== undefined

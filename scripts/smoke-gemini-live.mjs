@@ -54,9 +54,30 @@ if (!fs.existsSync(audioPath)) {
   process.exit(1);
 }
 
+function extractWavPcm16(wav) {
+  if (
+    wav.length >= 44 &&
+    wav.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    wav.subarray(8, 12).toString('ascii') === 'WAVE'
+  ) {
+    let offset = 12;
+    while (offset + 8 <= wav.length) {
+      const id = wav.subarray(offset, offset + 4).toString('ascii');
+      const size = wav.readUInt32LE(offset + 4);
+      const dataStart = offset + 8;
+      if (id === 'data') {
+        const end = Math.min(wav.length, dataStart + size);
+        return wav.subarray(dataStart, end);
+      }
+      offset = dataStart + size + (size % 2);
+    }
+  }
+  return wav.subarray(44);
+}
+
 const wavBuffer = fs.readFileSync(audioPath);
-// Cắt 44 byte RIFF/WAVE header để lấy raw PCM 16-bit 16 kHz Mono
-const pcm16kBuffer = wavBuffer.subarray(44);
+// Trích xuất chính xác chunk 'data' PCM 16-bit 16 kHz Mono (bỏ qua header & chunk LIST/INFO nếu có)
+const pcm16kBuffer = extractWavPcm16(wavBuffer);
 const wsUrl = `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${encodeURIComponent(apiKey)}`;
 
 console.log(`=== Google Gemini Live API (WebSocket) Smoke Test ===`);

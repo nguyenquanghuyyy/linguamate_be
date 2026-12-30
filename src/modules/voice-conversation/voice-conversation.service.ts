@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Inject,
   Injectable,
@@ -36,6 +37,7 @@ import {
 @Injectable()
 export class VoiceConversationService {
   private readonly logger = new Logger(VoiceConversationService.name);
+  private readonly suggestingMessageIds = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -176,7 +178,8 @@ export class VoiceConversationService {
     const normalized = await this.audioNormalizer.normalizeToAzureWav(
       params.audioBuffer,
     );
-    const pcm16kBuffer = normalized.wavBuffer.subarray(44);
+    const pcm16kBuffer =
+      normalized.pcmBuffer ?? normalized.wavBuffer.subarray(44);
 
     // Kiểm tra và trừ 1 lượt hạn mức AI trong ngày ở Backend
     const consumedQuota = await this.dailyQuota.consumeGeminiQuotaOrThrow(
@@ -329,52 +332,64 @@ export class VoiceConversationService {
       };
     }
 
-    this.aiTutorService.assertConfigured();
-    const consumedQuota = await this.dailyQuota.consumeGeminiQuotaOrThrow(userId);
-    const consumedUsageDate = consumedQuota.usageDate;
-
-    const prevAiMsg = [...session.messages.slice(0, msgIndex)]
-      .reverse()
-      .find((m) => m.role === MessageRole.ASSISTANT);
-
-    let suggestion: ExpressionSuggestionResult;
-    try {
-      suggestion = await this.aiTutorService.suggestNaturalExpression({
-        scenarioTitleVi: session.scenarioTitleVi,
-        aiRoleVi: session.aiRoleVi,
-        learnerLevel: session.level,
-        previousAiLine: prevAiMsg?.transcript,
-        learnerUtterance: targetMsg.transcript,
-      });
-    } catch (err) {
-      await this.dailyQuota
-        .refundGeminiQuota(userId, consumedUsageDate)
-        .catch(() => {});
-      throw err;
+    if (this.suggestingMessageIds.has(targetMsg.id)) {
+      throw new ConflictException(
+        'Hệ thống đang tạo gợi ý diễn đạt cho lượt nói này. Vui lòng chờ giây lát.',
+      );
     }
 
+    this.suggestingMessageIds.add(targetMsg.id);
     try {
-      await this.prisma.voiceConversationMessage.update({
-        where: { id: targetMsg.id },
-        data: {
-          suggestionJson: suggestion as unknown as Prisma.InputJsonValue,
-        },
-      });
-    } catch (dbErr) {
-      await this.dailyQuota
-        .refundGeminiQuota(userId, consumedUsageDate)
-        .catch(() => {});
-      throw dbErr;
+      this.aiTutorService.assertConfigured();
+      const consumedQuota =
+        await this.dailyQuota.consumeGeminiQuotaOrThrow(userId);
+      const consumedUsageDate = consumedQuota.usageDate;
+
+      const prevAiMsg = [...session.messages.slice(0, msgIndex)]
+        .reverse()
+        .find((m) => m.role === MessageRole.ASSISTANT);
+
+      let suggestion: ExpressionSuggestionResult;
+      try {
+        suggestion = await this.aiTutorService.suggestNaturalExpression({
+          scenarioTitleVi: session.scenarioTitleVi,
+          aiRoleVi: session.aiRoleVi,
+          learnerLevel: session.level,
+          previousAiLine: prevAiMsg?.transcript,
+          learnerUtterance: targetMsg.transcript,
+        });
+      } catch (err) {
+        await this.dailyQuota
+          .refundGeminiQuota(userId, consumedUsageDate)
+          .catch(() => {});
+        throw err;
+      }
+
+      try {
+        await this.prisma.voiceConversationMessage.update({
+          where: { id: targetMsg.id },
+          data: {
+            suggestionJson: suggestion as unknown as Prisma.InputJsonValue,
+          },
+        });
+      } catch (dbErr) {
+        await this.dailyQuota
+          .refundGeminiQuota(userId, consumedUsageDate)
+          .catch(() => {});
+        throw dbErr;
+      }
+
+      const quota = await this.dailyQuota.getQuotaStatus(userId);
+
+      return {
+        messageId: targetMsg.id,
+        suggestion,
+        cached: false,
+        quota,
+      };
+    } finally {
+      this.suggestingMessageIds.delete(targetMsg.id);
     }
-
-    const quota = await this.dailyQuota.getQuotaStatus(userId);
-
-    return {
-      messageId: targetMsg.id,
-      suggestion,
-      cached: false,
-      quota,
-    };
   }
 
   /**

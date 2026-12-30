@@ -100,4 +100,44 @@ describe('AdminService', () => {
       }),
     ).rejects.toThrow(BadRequestException);
   });
+
+  it('rejects multiple choice grammar exercise when correctAnswer is not among options', async () => {
+    prisma.grammarLesson.findUnique.mockResolvedValue({ id: 'l-1' });
+
+    await expect(
+      service.createGrammarExercise({
+        lessonId: 'l-1',
+        code: 'GRAM-EX-998',
+        questionType: GrammarExerciseType.MULTIPLE_CHOICE,
+        promptVi: 'Chọn đáp án',
+        sentenceEn: 'She ______ here.',
+        options: ['works', 'work'],
+        correctAnswer: 'working',
+        explanationVi: 'Giải thích',
+        relatedRuleVi: 'Quy tắc',
+        extraExampleEn: 'Ex',
+        extraExampleVi: 'Ví dụ',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+
+  it('does not overwrite sentence audioUrl with empty string when dto.audioUrl is blank', async () => {
+    prisma.sampleSentence.findUnique.mockResolvedValue({
+      id: 's-1',
+      audioUrl: '/audio/sentences/SENT-001.wav',
+    });
+    prisma.sampleSentence.update.mockResolvedValue({
+      id: 's-1',
+      audioUrl: '/audio/sentences/SENT-001.wav',
+    });
+
+    await service.updateSentence('s-1', { audioUrl: '   ' });
+    expect(prisma.sampleSentence.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          audioUrl: undefined,
+        }),
+      }),
+    );
+  });
 });

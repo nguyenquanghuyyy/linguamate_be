@@ -17,6 +17,7 @@ const execFileAsync = promisify(execFile);
 
 export interface NormalizedAudioResult {
   wavBuffer: Buffer;
+  pcmBuffer: Buffer;
   durationSeconds: number;
   sampleRate: 16000;
   channels: 1;
@@ -28,6 +29,7 @@ export interface WavHeaderMetadata {
   numChannels: number;
   sampleRate: number;
   bitsPerSample: number;
+  dataOffset: number;
   dataBytes: number;
   durationSeconds: number;
 }
@@ -125,6 +127,7 @@ export class AudioNormalizerService {
     let sampleRate = 0;
     let bitsPerSample = 0;
     let fmtFound = false;
+    let dataOffset = 0;
     let dataBytes = 0;
     let dataFound = false;
 
@@ -144,6 +147,7 @@ export class AudioNormalizerService {
         fmtFound = true;
       } else if (chunkId === 'data') {
         const available = wavBuffer.length - chunkDataStart;
+        dataOffset = chunkDataStart;
         dataBytes = Math.min(chunkSize, Math.max(0, available));
         dataFound = true;
         break;
@@ -169,9 +173,18 @@ export class AudioNormalizerService {
       numChannels,
       sampleRate,
       bitsPerSample,
+      dataOffset,
       dataBytes,
       durationSeconds,
     };
+  }
+
+  /**
+   * Cắt chính xác vùng PCM thô từ chunk 'data' của tệp WAV (bỏ qua các chunk phụ như LIST/INFO của FFmpeg).
+   */
+  extractPcmData(wavBuffer: Buffer): Buffer {
+    const meta = this.inspectWavHeader(wavBuffer);
+    return wavBuffer.subarray(meta.dataOffset, meta.dataOffset + meta.dataBytes);
   }
 
   /**
@@ -277,6 +290,10 @@ export class AudioNormalizerService {
 
       return {
         wavBuffer,
+        pcmBuffer: wavBuffer.subarray(
+          meta.dataOffset,
+          meta.dataOffset + meta.dataBytes,
+        ),
         durationSeconds: meta.durationSeconds,
         sampleRate: 16000,
         channels: 1,

@@ -112,6 +112,7 @@ interface ActiveTurnCollector {
   outTranscript: string;
   fallbackText: string;
   audioChunks: Buffer[];
+  audioBytesTotal: number;
   sampleRate: number;
   startMs: number;
   timer: NodeJS.Timeout;
@@ -127,6 +128,7 @@ interface LiveConnectionEntry {
 
 const IDLE_SESSION_TTL_MS = 10 * 60 * 1000;
 const MAX_ACTIVE_LIVE_SESSIONS = 100;
+const MAX_OUTPUT_PCM_BYTES = 5 * 1024 * 1024;
 
 @Injectable()
 export class GeminiLiveWsProvider
@@ -137,6 +139,10 @@ export class GeminiLiveWsProvider
   private readonly liveModel: string;
   private readonly timeoutMs: number;
   private readonly sessions = new Map<string, LiveConnectionEntry>();
+  private readonly pendingSetups = new Map<
+    string,
+    Promise<LiveConnectionEntry>
+  >();
 
   constructor(configService: ConfigService) {
     this.apiKey = configService.get<string>('GEMINI_API_KEY', '').trim();
@@ -202,16 +208,32 @@ export class GeminiLiveWsProvider
 
   async openSession(input: OpenLiveSessionInput): Promise<void> {
     this.assertConfigured();
+    await this.ensureOpenEntry(input);
+  }
+
+  private async ensureOpenEntry(
+    input: OpenLiveSessionInput,
+  ): Promise<LiveConnectionEntry> {
     const existing = this.sessions.get(input.sessionId);
     if (existing && existing.ws.readyState === WebSocket.OPEN) {
       this.refreshIdleTimer(input.sessionId, existing);
-      return;
+      return existing;
     }
     if (existing) {
       this.closeSession(input.sessionId);
     }
 
-    await this.createAndSetupSocket(input);
+    // Chống race condition mở trùng 2 WebSocket khi 2 request cùng khởi tạo 1 sessionId
+    const inflight = this.pendingSetups.get(input.sessionId);
+    if (inflight) {
+      return inflight;
+    }
+
+    const setupPromise = this.createAndSetupSocket(input).finally(() => {
+      this.pendingSetups.delete(input.sessionId);
+    });
+    this.pendingSetups.set(input.sessionId, setupPromise);
+    return setupPromise;
   }
 
   private evictOldestIdleSessionIfNeeded(): void {
@@ -360,9 +382,11 @@ export class GeminiLiveWsProvider
                     part.inlineData.mimeType,
                     turn.sampleRate,
                   );
-                  turn.audioChunks.push(
-                    Buffer.from(part.inlineData.data, 'base64'),
-                  );
+                  const chunk = Buffer.from(part.inlineData.data, 'base64');
+                  if (turn.audioBytesTotal + chunk.length <= MAX_OUTPUT_PCM_BYTES) {
+                    turn.audioChunks.push(chunk);
+                    turn.audioBytesTotal += chunk.length;
+                  }
                 }
               }
             }
@@ -437,14 +461,11 @@ export class GeminiLiveWsProvider
   ): Promise<LiveVoiceTurnResult> {
     this.assertConfigured();
 
-    let entry = this.sessions.get(input.sessionId);
-    if (!entry || entry.ws.readyState !== WebSocket.OPEN) {
-      entry = await this.createAndSetupSocket({
-        sessionId: input.sessionId,
-        systemInstruction: input.systemInstruction,
-        history: input.history,
-      });
-    }
+    const entry = await this.ensureOpenEntry({
+      sessionId: input.sessionId,
+      systemInstruction: input.systemInstruction,
+      history: input.history,
+    });
 
     if (entry.activeTurn) {
       throw new BadGatewayException(
@@ -468,11 +489,12 @@ export class GeminiLiveWsProvider
       }, this.timeoutMs);
       timer.unref?.();
 
-      entry!.activeTurn = {
+      entry.activeTurn = {
         inTranscript: '',
         outTranscript: '',
         fallbackText: '',
         audioChunks: [],
+        audioBytesTotal: 0,
         sampleRate: 24000,
         startMs: Date.now(),
         timer,
@@ -480,7 +502,7 @@ export class GeminiLiveWsProvider
         reject,
       };
 
-      entry!.ws.send(
+      entry.ws.send(
         JSON.stringify({
           realtimeInput: {
             audio: {
@@ -490,7 +512,7 @@ export class GeminiLiveWsProvider
           },
         }),
       );
-      entry!.ws.send(
+      entry.ws.send(
         JSON.stringify({
           realtimeInput: {
             audioStreamEnd: true,

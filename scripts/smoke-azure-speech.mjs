@@ -84,6 +84,7 @@ const res = await fetch(endpoint, {
     'Pronunciation-Assessment': pronHeaderBase64,
   },
   body: wavBuffer,
+  signal: AbortSignal.timeout(15000),
 });
 const latencyMs = Date.now() - startedAt;
 

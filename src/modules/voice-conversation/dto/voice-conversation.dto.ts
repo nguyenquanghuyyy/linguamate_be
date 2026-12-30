@@ -6,8 +6,10 @@ import {
   IsString,
   MaxLength,
 } from 'class-validator';
+import { TrimString } from '../../../common/decorators/trim-string.decorator';
 
 export class StartConversationSessionDto {
+  @TrimString()
   @IsString()
   @IsNotEmpty({ message: 'Vui lòng chọn tình huống hội thoại.' })
   @MaxLength(64)
@@ -19,6 +21,7 @@ export class StartConversationSessionDto {
 }
 
 export class SuggestExpressionDto {
+  @TrimString()
   @IsString()
   @IsNotEmpty({ message: 'Thiếu mã lượt nói cần gợi ý diễn đạt.' })
   @MaxLength(64)
