@@ -1,18 +1,9 @@
-# BÁO CÁO NGHIỆM THU: ERD HỆ THỐNG & ĐÁNH GIÁ DỊCH VỤ AZURE AI SPEECH – GOOGLE GEMINI LIVE API
-
-- **Dự án:** LinguaMate – AI Language Learning Companion
-- **Cơ sở dữ liệu:** PostgreSQL 16 + Prisma ORM (`20 bảng`, `12 enum` – nguồn chuẩn tại [`prisma/schema.prisma`](../prisma/schema.prisma) và SQL xuất chuẩn tại [`docs/erd/linguamate_schema.sql`](./erd/linguamate_schema.sql))
-- **Mã chạy thử độc lập:**
-  - Azure AI Speech: [`scripts/smoke-azure-speech.mjs`](../scripts/smoke-azure-speech.mjs)
-  - Google Gemini Live API: [`scripts/smoke-gemini-live.mjs`](../scripts/smoke-gemini-live.mjs)
-  - Tệp âm thanh giọng đọc mẫu `en-US` đi kèm: [`scripts/sample-en-us.wav`](../scripts/sample-en-us.wav)
-- **Cam kết bảo mật:** **Không có bất kỳ khóa API nào nằm trong repo.** Toàn bộ bí mật (`AZURE_SPEECH_KEY`, `GEMINI_API_KEY`) chỉ được nạp từ `.env` (đã nằm trong `.gitignore`); repo chỉ cung cấp mẫu trống tại [`.env.example`](../.env.example).
-
+# ERD HỆ THỐNG & ĐÁNH GIÁ DỊCH VỤ AZURE AI SPEECH – GOOGLE GEMINI LIVE API
 ---
 
 ## PHẦN 1. SƠ ĐỒ ERD CƠ SỞ DỮ LIỆU (1 ERD TỔNG QUAN + 5 ERD TÁCH RIÊNG)
 
-### 1.0. ERD Tổng quan toàn hệ thống (20 bảng – 5 nhóm nghiệp vụ)
+### 1.0. ERD Tổng quan toàn hệ thống
 
 ![ERD Tổng quan hệ thống LinguaMate](./erd/images/00_erd_tong_quan.jpg)
 
@@ -48,15 +39,14 @@
 
 ---
 
-## PHẦN 2. HƯỚNG DẪN MENTOR KIỂM THỬ & KẾT QUẢ GỌI THỬ THỰC TẾ 2 DỊCH VỤ
+## PHẦN 2. HƯỚNG DẪN KIỂM THỬ & KẾT QUẢ GỌI THỬ THỰC TẾ 2 DỊCH VỤ
 
-Mentor có thể kiểm thử 2 dịch vụ (**Azure AI Speech** và **Google Gemini Live API**) theo **1 trong 2 cách** dưới đây sau khi sao chép `.env.example` thành `.env` và điền API key vào `apps/api/.env`:
+Có thể kiểm thử 2 dịch vụ (**Azure AI Speech** và **Google Gemini Live API**) theo **1 trong 2 cách** dưới đây sau khi sao chép `.env.example` thành `.env` và điền API key vào `apps/api/.env`:
 
 ```env
-AZURE_SPEECH_KEY="<điền_key_azure_của_bạn>"
+AZURE_SPEECH_KEY="<điền_key_azure>"
 AZURE_SPEECH_REGION="southeastasia"
-GEMINI_API_KEY="<điền_key_gemini_của_bạn>"
-GEMINI_LIVE_MODEL="models/gemini-3.8-live"
+GEMINI_API_KEY="<điền_key_gemini>"
 ```
 
 ---
@@ -72,11 +62,6 @@ GEMINI_LIVE_MODEL="models/gemini-3.8-live"
   # 2. Gọi thử Google Gemini Live API (WebSocket BidiGenerateContent, Audio 2 chiều)
   node scripts/smoke-gemini-live.mjs
   ```
-- **Kiểm chứng chấm thật (tùy chọn):** Mentor có thể truyền tệp `.wav` (16 kHz Mono) bất kỳ hoặc truyền một câu `ReferenceText` khác hẳn nội dung file mẫu để xác nhận Azure chấm điểm thật (điểm sẽ tụt mạnh và báo lỗi không khớp):
-  ```bash
-  node scripts/smoke-azure-speech.mjs scripts/sample-en-us.wav "I love drinking coffee every afternoon."
-  ```
-
 ---
 
 ### Cách 2: Kiểm thử trực tiếp trên giao diện Web bằng Microphone như người dùng bình thường
@@ -127,7 +112,7 @@ GEMINI_LIVE_MODEL="models/gemini-3.8-live"
   "outputAudioBytes": 203520
 }
 ```
-*(Nhận đủ âm thanh giọng nói AI `203.520 bytes` chuẩn PCM 24 kHz ~4,24 giây kèm transcript song chiều chính xác.)*
+
 
 ---
 
@@ -142,7 +127,7 @@ GEMINI_LIVE_MODEL="models/gemini-3.8-live"
 | **Phụ phí Prosody Assessment** | Bao gồm trong hạn mức F0 | **+\$0.30 / giờ audio** *(Tổng **\$1.30 / giờ** khi bật Prosody)* |
 | **Hạn mức miễn phí / tháng** | **5 giờ audio / tháng** | Không có miễn phí theo tháng |
 | **Số request đồng thời (Concurrency)** | **1 concurrent request** *(không tăng được)* | Mặc định **100 concurrent requests** *(mở rộng được)* |
-| **Giới hạn thời lượng REST ngắn** | Tối đa 30–60 giây/request *(LinguaMate siết cứng ≤ 30 giây)* | Tối đa 30–60 giây/request *(LinguaMate siết cứng ≤ 30 giây)* |
+| **Giới hạn thời lượng REST ngắn** | Tối đa 30–60 giây/request *(LinguaMate đặt ngưỡng tối đa ≤ 30 giây)* | Tối đa 30–60 giây/request *(LinguaMate đặt ngưỡng tối đa ≤ 30 giây)* |
 | **Định dạng audio yêu cầu** | WAV PCM hoặc OGG Opus, 16 kHz, Mono | WAV PCM hoặc OGG Opus, 16 kHz, Mono |
 | **Phù hợp cho** | Phát triển, demo, thử nghiệm tải rất nhỏ | Môi trường vận hành thật có nhiều người dùng đồng thời |
 
@@ -164,12 +149,12 @@ GEMINI_LIVE_MODEL="models/gemini-3.8-live"
 ## PHẦN 4. ƯỚC TÍNH CHI PHÍ CHO 30 NGƯỜI DÙNG / NGÀY TRONG 1 THÁNG (30 NGÀY)
 
 - **Quy mô tính toán:** `30 người dùng/ngày × 30 ngày = 900 người-ngày (user-days) / tháng`.
-- **Cơ chế kiểm soát chi phí đã cài sẵn ở Backend (`DailyQuotaService`):**
+- **Cơ chế kiểm soát chi phí hiện tại (`DailyQuotaService`):**
   - `DAILY_PRONUNCIATION_LIMIT = 20` lượt chấm Azure / người / ngày.
   - `DAILY_GEMINI_EXPLANATION_LIMIT = 30` lượt AI Gemini / người / ngày.
   - `MAX_AUDIO_DURATION_SECONDS = 30` giây / bản ghi.
 
-### 4.1. Kịch bản 1 – Vận hành thực tế mức trung bình *(Khuyên dùng để dự trù ngân sách)*
+### 4.1. Kịch bản 1 – Vận hành thực tế mức trung bình
 
 **Giả định hành vi thực tế mỗi người dùng / ngày:**
 - **Luyện phát âm (Azure Speech + Prosody):** Đọc **10 câu/ngày**, mỗi câu trung bình **6 giây** → `60 giây (1 phút) / người / ngày`.
@@ -184,7 +169,6 @@ GEMINI_LIVE_MODEL="models/gemini-3.8-live"
 | **Gemini Live – Text Output** *(transcript)* | `900 × 250 tokens` | **0,225 triệu tokens** | \$4.50 / 1M | **\$1.01** |
 | **TỔNG CỘNG (2 DỊCH VỤ)** | `\$19.50 (Azure) + \$22.14 (Gemini Live)` | — | — | **\$41.64 / tháng** *(~1,06 triệu VNĐ · ~\$1.39/user/tháng)* |
 
-*(Ghi chú: Nếu tính thêm bộ đệm 20% cho phần giải thích tiếng Việt qua `gemini-3.5-flash-lite` và biến động độ dài câu nói, ngân sách an toàn đề xuất là **~\$50 / tháng**.)*
 
 ---
 
