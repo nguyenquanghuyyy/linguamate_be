@@ -6,13 +6,16 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import { TrimString } from '../../../common/decorators/trim-string.decorator';
 
 export class RegisterDto {
   @IsOptional()
+  @TrimString()
   @IsString({ message: 'Họ tên phải là chuỗi ký tự.' })
   @MaxLength(100, { message: 'Họ tên tối đa 100 ký tự.' })
   fullName?: string;
 
+  @TrimString()
   @IsEmail({}, { message: 'Email không đúng định dạng.' })
   @MaxLength(255, { message: 'Email tối đa 255 ký tự.' })
   email!: string;

@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { redactSensitiveText } from '../utils/security.util';
 
 @Catch()
 export class AllExceptionsFilter implements ExceptionFilter {
@@ -16,6 +17,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
+    const safeUrl = redactSensitiveText(request.url);
 
     let status = HttpStatus.INTERNAL_SERVER_ERROR;
     let message: string | string[] = 'Đã xảy ra lỗi hệ thống. Vui lòng thử lại sau.';
@@ -37,13 +39,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
         error = (resObj.error as string | undefined) ?? exception.name;
       }
     } else {
-      // Log lỗi kỹ thuật an toàn, không ghi body nhạy cảm (mật khẩu, token, audio)
+      // Log lỗi kỹ thuật an toàn, che chuỗi kết nối DB / API key / token nếu xuất hiện trong message
       const errName =
         exception instanceof Error ? exception.name : 'UnknownError';
-      const errMsg =
+      const rawErrMsg =
         exception instanceof Error ? exception.message : 'Unexpected failure';
+      const safeErrMsg = redactSensitiveText(rawErrMsg);
       this.logger.error(
-        `Unhandled exception on ${request.method} ${request.url}: ${errName} - ${errMsg}`,
+        `Unhandled exception on ${request.method} ${safeUrl}: ${errName} - ${safeErrMsg}`,
       );
     }
 
@@ -52,7 +55,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       error,
       message,
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path: safeUrl,
     });
   }
 }

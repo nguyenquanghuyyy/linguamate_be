@@ -5,6 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { createOriginCsrfGuardMiddleware } from './common/utils/security.util';
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
@@ -37,6 +38,9 @@ async function bootstrap() {
     origin: allowedOrigins,
     credentials: true,
   });
+
+  // Chống CSRF cho các request thay đổi trạng thái (POST/PUT/PATCH/DELETE) xác thực qua Cookie
+  app.use(createOriginCsrfGuardMiddleware(allowedOrigins));
 
   // Prefix thống nhất cho toàn bộ REST API
   app.setGlobalPrefix('api');
