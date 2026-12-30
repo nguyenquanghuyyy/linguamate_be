@@ -1,7 +1,7 @@
 # ERD HỆ THỐNG & ĐÁNH GIÁ DỊCH VỤ AZURE AI SPEECH – GOOGLE GEMINI LIVE API
 ---
 
-## PHẦN 1. SƠ ĐỒ ERD CƠ SỞ DỮ LIỆU (1 ERD TỔNG QUAN + 5 ERD TÁCH RIÊNG)
+## PHẦN 1. SƠ ĐỒ ERD CƠ SỞ DỮ LIỆU
 
 ### 1.0. ERD Tổng quan toàn hệ thống
 
