@@ -63,12 +63,15 @@ const SAFE_USER_SELECT = {
   updatedAt: true,
 } as const;
 
+const REVOKED_SESSION_RETENTION_MS = 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class AuthService {
   private readonly accessSecret: string;
   private readonly refreshSecret: string;
   private readonly accessExpiresInSeconds: number;
   private readonly refreshExpiresInSeconds: number;
+  private dummyPasswordHashPromise: Promise<string> | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -93,6 +96,20 @@ export class AuthService {
 
   private hashToken(token: string): string {
     return createHash('sha256').update(token).digest('hex');
+  }
+
+  /**
+   * Hash giả dùng để luôn chạy argon2.verify khi email không tồn tại,
+   * giúp thời gian phản hồi đăng nhập đồng đều và chống dò tài khoản qua timing.
+   */
+  private getDummyPasswordHash(): Promise<string> {
+    if (!this.dummyPasswordHashPromise) {
+      this.dummyPasswordHashPromise = argon2.hash(
+        randomUUID(),
+        ARGON2_OPTIONS,
+      );
+    }
+    return this.dummyPasswordHashPromise;
   }
 
   private async issueTokensAndSession(
@@ -125,6 +142,23 @@ export class AuthService {
     );
 
     const expiresAt = new Date(Date.now() + this.refreshExpiresInSeconds * 1000);
+
+    // Dọn các phiên đã hết hạn hoặc đã thu hồi quá 24 giờ của user để bảng refresh_sessions không phình vô hạn
+    const now = new Date();
+    await this.prisma.refreshSession.deleteMany({
+      where: {
+        userId: user.id,
+        OR: [
+          { expiresAt: { lt: now } },
+          {
+            revokedAt: {
+              lt: new Date(now.getTime() - REVOKED_SESSION_RETENTION_MS),
+            },
+          },
+        ],
+      },
+    });
+
     await this.prisma.refreshSession.create({
       data: {
         userId: user.id,
@@ -193,6 +227,10 @@ export class AuthService {
     });
 
     if (!userRecord) {
+      // Vẫn chạy argon2.verify với hash giả để không lộ email tồn tại hay không qua thời gian phản hồi
+      await argon2
+        .verify(await this.getDummyPasswordHash(), dto.password)
+        .catch(() => false);
       throw new UnauthorizedException('Email hoặc mật khẩu không chính xác.');
     }
 

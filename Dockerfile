@@ -24,14 +24,19 @@ RUN apk add --no-cache openssl ffmpeg
 ENV NODE_ENV=production
 ENV FFMPEG_PATH=/usr/bin/ffmpeg
 
-COPY package*.json ./
-COPY prisma ./prisma/
-RUN npm ci --omit=dev
-RUN npx prisma generate
+# Dùng lại node_modules đã cài + Prisma Client đã generate ở stage build.
+# Lý do: Prisma CLI (cần cho `prisma migrate deploy` lúc khởi động) nằm trong devDependencies;
+# nếu chạy `npm ci --omit=dev` thì `npx prisma` sẽ tự tải bản Prisma mới nhất từ Internet
+# (có thể lệch phiên bản v6 đã khóa trong package-lock.json) hoặc lỗi khi không có mạng.
+COPY --chown=node:node package*.json ./
+COPY --chown=node:node prisma ./prisma/
+COPY --from=builder --chown=node:node /app/node_modules ./node_modules
+COPY --from=builder --chown=node:node /app/dist ./dist
+COPY --from=builder --chown=node:node /app/dist-seed ./dist-seed
 
-COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/dist-seed ./dist-seed
+# Không chạy tiến trình ứng dụng bằng quyền root
+USER node
 
 EXPOSE 4000
 
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist-seed/seed.js && node dist/main"]
+CMD ["sh", "-c", "npx --no-install prisma migrate deploy && node dist-seed/seed.js && node dist/main"]
