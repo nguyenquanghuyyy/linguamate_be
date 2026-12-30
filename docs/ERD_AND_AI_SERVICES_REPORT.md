@@ -126,7 +126,6 @@ GEMINI_API_KEY="<điền_key_gemini>"
 | **Đơn giá cơ bản** | **\$0 / tháng** | **\$1.00 / giờ audio** *(tính lẻ từng giây)* |
 | **Phụ phí Prosody Assessment** | Bao gồm trong hạn mức F0 | **+\$0.30 / giờ audio** *(Tổng **\$1.30 / giờ** khi bật Prosody)* |
 | **Hạn mức miễn phí / tháng** | **5 giờ audio / tháng** | Không có miễn phí theo tháng |
-| **Số request đồng thời (Concurrency)** | **1 concurrent request** *(không tăng được)* | Mặc định **100 concurrent requests** *(mở rộng được)* |
 | **Giới hạn thời lượng REST ngắn** | Tối đa 30–60 giây/request *(LinguaMate đặt ngưỡng tối đa ≤ 30 giây)* | Tối đa 30–60 giây/request *(LinguaMate đặt ngưỡng tối đa ≤ 30 giây)* |
 | **Định dạng audio yêu cầu** | WAV PCM hoặc OGG Opus, 16 kHz, Mono | WAV PCM hoặc OGG Opus, 16 kHz, Mono |
 | **Phù hợp cho** | Phát triển, demo, thử nghiệm tải rất nhỏ | Môi trường vận hành thật có nhiều người dùng đồng thời |
