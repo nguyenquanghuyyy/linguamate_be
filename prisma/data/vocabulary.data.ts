@@ -1,4 +1,8 @@
 import { EnglishLevel } from '@prisma/client';
+import {
+  EXTRA_VOCABULARY_CATEGORIES,
+  EXTRA_WORDS_BY_TOPIC,
+} from './vocabulary-extra.data';
 
 export interface VocabularyWordSeed {
   code: string;
@@ -31,7 +35,7 @@ export interface VocabularyCategorySeed {
   topics: VocabularyTopicSeed[];
 }
 
-export const VOCABULARY_SEED: VocabularyCategorySeed[] = [
+const BASE_VOCABULARY_SEED: VocabularyCategorySeed[] = [
   // =========================================================================
   // 1. WORK & CAREER (Công việc & Sự nghiệp) -> Office & Meetings, Job Interviews
   // =========================================================================
@@ -869,4 +873,15 @@ export const VOCABULARY_SEED: VocabularyCategorySeed[] = [
       },
     ],
   },
+];
+
+export const VOCABULARY_SEED: VocabularyCategorySeed[] = [
+  ...BASE_VOCABULARY_SEED.map((cat) => ({
+    ...cat,
+    topics: cat.topics.map((topic) => ({
+      ...topic,
+      words: [...topic.words, ...(EXTRA_WORDS_BY_TOPIC[topic.code] ?? [])],
+    })),
+  })),
+  ...EXTRA_VOCABULARY_CATEGORIES,
 ];
