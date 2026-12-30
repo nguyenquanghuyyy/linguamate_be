@@ -1,436 +1,96 @@
 # BÁO CÁO NGHIỆM THU: ERD HỆ THỐNG & ĐÁNH GIÁ DỊCH VỤ AZURE AI SPEECH – GOOGLE GEMINI LIVE API
 
 - **Dự án:** LinguaMate – AI Language Learning Companion
-- **Cơ sở dữ liệu:** PostgreSQL 16 + Prisma ORM (`20 bảng`, `12 enum` – nguồn chuẩn tại [`prisma/schema.prisma`](../../prisma/schema.prisma) và SQL xuất chuẩn tại [`docs/erd/linguamate_schema.sql`](./erd/linguamate_schema.sql))
+- **Cơ sở dữ liệu:** PostgreSQL 16 + Prisma ORM (`20 bảng`, `12 enum` – nguồn chuẩn tại [`prisma/schema.prisma`](../prisma/schema.prisma) và SQL xuất chuẩn tại [`docs/erd/linguamate_schema.sql`](./erd/linguamate_schema.sql))
 - **Mã chạy thử độc lập:**
-  - Azure AI Speech: [`scripts/smoke-azure-speech.mjs`](../../scripts/smoke-azure-speech.mjs)
-  - Google Gemini Live API: [`scripts/smoke-gemini-live.mjs`](../../scripts/smoke-gemini-live.mjs)
-  - Âm thanh mẫu `en-US` đi kèm: [`scripts/sample-en-us.wav`](../../scripts/sample-en-us.wav)
-- **Cam kết bảo mật:** **Không có bất kỳ khóa API nào nằm trong repo.** Toàn bộ bí mật (`AZURE_SPEECH_KEY`, `GEMINI_API_KEY`) chỉ được nạp từ `.env` (đã nằm trong `.gitignore`); repo chỉ cung cấp mẫu trống tại [`.env.example`](../../.env.example).
+  - Azure AI Speech: [`scripts/smoke-azure-speech.mjs`](../scripts/smoke-azure-speech.mjs)
+  - Google Gemini Live API: [`scripts/smoke-gemini-live.mjs`](../scripts/smoke-gemini-live.mjs)
+  - Tệp âm thanh giọng đọc mẫu `en-US` đi kèm: [`scripts/sample-en-us.wav`](../scripts/sample-en-us.wav)
+- **Cam kết bảo mật:** **Không có bất kỳ khóa API nào nằm trong repo.** Toàn bộ bí mật (`AZURE_SPEECH_KEY`, `GEMINI_API_KEY`) chỉ được nạp từ `.env` (đã nằm trong `.gitignore`); repo chỉ cung cấp mẫu trống tại [`.env.example`](../.env.example).
 
 ---
 
-## PHẦN 1. SƠ ĐỒ ERD CƠ SỞ DỮ LIỆU (1 ERD TỔNG + 5 ERD TÁCH RIÊNG)
+## PHẦN 1. SƠ ĐỒ ERD CƠ SỞ DỮ LIỆU (1 ERD TỔNG QUAN + 5 ERD TÁCH RIÊNG)
 
-### 1.0. ERD Tổng thể toàn hệ thống (20 bảng – 5 nhóm nghiệp vụ)
+### 1.0. ERD Tổng quan toàn hệ thống (20 bảng – 5 nhóm nghiệp vụ)
 
-```mermaid
-erDiagram
-    %% NHÓM 1: TÀI KHOẢN
-    users ||--o{ refresh_sessions : "has"
-    users ||--o{ daily_usage_quotas : "tracks_daily"
+![ERD Tổng quan hệ thống LinguaMate](./erd/images/00_erd_tong_quan.jpg)
 
-    %% NHÓM 2: NỘI DUNG HỌC
-    vocabulary_categories ||--o{ vocabulary_topics : "contains"
-    vocabulary_topics ||--o{ vocabulary_words : "contains"
-    grammar_groups ||--o{ grammar_lessons : "contains"
-    grammar_lessons ||--o{ grammar_exercises : "contains"
+---
 
-    %% NHÓM 3: LƯỢT LUYỆN
-    users ||--o{ pronunciation_attempts : "practices"
-    sample_sentences ||--o{ pronunciation_attempts : "assessed_in"
-    users ||--o{ vocabulary_quiz_attempts : "takes"
-    vocabulary_topics |o--o{ vocabulary_quiz_attempts : "scoped_to"
-    users ||--o{ grammar_exercise_attempts : "submits"
-    grammar_lessons ||--o{ grammar_exercise_attempts : "tested_in"
+### 1.1. ERD Nhóm 1 – Người dùng & Tài khoản (`users`, `refresh_sessions`, `daily_usage_quotas`)
 
-    %% NHÓM 4: HỘI THOẠI & GIA SƯ AI
-    users ||--o{ voice_conversation_sessions : "starts"
-    voice_conversation_sessions ||--o{ voice_conversation_messages : "contains"
-    users ||--o{ ai_tutor_threads : "opens"
-    ai_tutor_threads ||--o{ ai_tutor_messages : "contains"
+![ERD Nhóm Người dùng và Tài khoản](./erd/images/01_tai_khoan.jpg)
 
-    %% NHÓM 5: TIẾN ĐỘ
-    users ||--o{ learning_activities : "logs"
-    users ||--o{ user_word_progresses : "tracks_srs"
-    vocabulary_words ||--o{ user_word_progresses : "progress_of"
-    users ||--o{ user_grammar_progresses : "tracks_mastery"
-    grammar_lessons ||--o{ user_grammar_progresses : "progress_of"
+---
+
+### 1.2. ERD Nhóm 2 – Nội dung học (`sample_sentences`, `vocabulary_*`, `grammar_*` – 7 bảng)
+
+![ERD Nhóm Nội dung học](./erd/images/02_noi_dung_hoc.jpg)
+
+---
+
+### 1.3. ERD Nhóm 3 – Lượt luyện tập (`pronunciation_attempts`, `vocabulary_quiz_attempts`, `grammar_exercise_attempts`)
+
+![ERD Nhóm Lượt luyện tập](./erd/images/03_luot_luyen.jpg)
+
+---
+
+### 1.4. ERD Nhóm 4 – Hội thoại giọng nói AI & Gia sư AI (`voice_conversation_*`, `ai_tutor_*`)
+
+![ERD Nhóm Hội thoại AI](./erd/images/04_hoi_thoai.jpg)
+
+---
+
+### 1.5. ERD Nhóm 5 – Tiến độ học tập (`learning_activities`, `user_word_progresses`, `user_grammar_progresses`)
+
+![ERD Nhóm Tiến độ học tập](./erd/images/05_tien_do.jpg)
+
+---
+
+## PHẦN 2. HƯỚNG DẪN MENTOR KIỂM THỬ & KẾT QUẢ GỌI THỬ THỰC TẾ 2 DỊCH VỤ
+
+Mentor có thể kiểm thử 2 dịch vụ (**Azure AI Speech** và **Google Gemini Live API**) theo **1 trong 2 cách** dưới đây sau khi sao chép `.env.example` thành `.env` và điền API key vào `apps/api/.env`:
+
+```env
+AZURE_SPEECH_KEY="<điền_key_azure_của_bạn>"
+AZURE_SPEECH_REGION="southeastasia"
+GEMINI_API_KEY="<điền_key_gemini_của_bạn>"
+GEMINI_LIVE_MODEL="models/gemini-3.8-live"
 ```
 
 ---
 
-### 1.1. ERD Nhóm 1 – Tài khoản & Hạn mức (`users`, `refresh_sessions`, `daily_usage_quotas`)
+### Cách 1: Kiểm thử nhanh bằng dòng lệnh (dùng tệp giọng đọc mẫu có sẵn)
 
-```mermaid
-erDiagram
-    users ||--o{ refresh_sessions : "has"
-    users ||--o{ daily_usage_quotas : "tracks_daily"
+- **Cách hoạt động:** 2 tệp script [`scripts/smoke-azure-speech.mjs`](../scripts/smoke-azure-speech.mjs) và [`scripts/smoke-gemini-live.mjs`](../scripts/smoke-gemini-live.mjs) chạy độc lập bằng **Node.js ≥ 22** (không cần bật Database hay NestJS). Thay vì mở micro, script tự động lấy **tệp giọng đọc tiếng Anh Mỹ có sẵn** [`scripts/sample-en-us.wav`](../scripts/sample-en-us.wav) (*"Nice to meet you this morning."*) và gửi trực tiếp lên máy chủ thật của Microsoft Azure & Google Gemini Live API để kiểm chứng kết nối, độ trễ và dữ liệu trả về.
+- **Lệnh chạy thử mặc định:**
+  ```bash
+  # 1. Gọi thử Azure AI Speech Pronunciation Assessment (en-US, IPA + Prosody)
+  node scripts/smoke-azure-speech.mjs
 
-    users {
-        string id PK
-        string email UK
-        string password_hash
-        string full_name
-        enum role
-        enum english_level
-        string learning_goal
-        datetime created_at
-        datetime updated_at
-    }
-
-    refresh_sessions {
-        string id PK
-        string user_id FK
-        string token_hash UK
-        string user_agent
-        string ip_address
-        datetime expires_at
-        datetime revoked_at
-        datetime created_at
-    }
-
-    daily_usage_quotas {
-        string id PK
-        string user_id FK
-        string usage_date
-        int pronunciation_count
-        int gemini_explanation_count
-        datetime created_at
-        datetime updated_at
-    }
-```
+  # 2. Gọi thử Google Gemini Live API (WebSocket BidiGenerateContent, Audio 2 chiều)
+  node scripts/smoke-gemini-live.mjs
+  ```
+- **Kiểm chứng chấm thật (tùy chọn):** Mentor có thể truyền tệp `.wav` (16 kHz Mono) bất kỳ hoặc truyền một câu `ReferenceText` khác hẳn nội dung file mẫu để xác nhận Azure chấm điểm thật (điểm sẽ tụt mạnh và báo lỗi không khớp):
+  ```bash
+  node scripts/smoke-azure-speech.mjs scripts/sample-en-us.wav "I love drinking coffee every afternoon."
+  ```
 
 ---
 
-### 1.2. ERD Nhóm 2 – Nội dung học (Câu mẫu, Từ vựng, Ngữ pháp – 7 bảng)
+### Cách 2: Kiểm thử trực tiếp trên giao diện Web bằng Microphone như người dùng bình thường
 
-```mermaid
-erDiagram
-    vocabulary_categories ||--o{ vocabulary_topics : "contains"
-    vocabulary_topics ||--o{ vocabulary_words : "contains"
-    grammar_groups ||--o{ grammar_lessons : "contains"
-    grammar_lessons ||--o{ grammar_exercises : "contains"
+1. Đảm bảo PostgreSQL đang chạy, đã điền đủ API key vào `apps/api/.env`, sau đó khởi động **Backend** (`npm run start:dev` tại `linguamate_be`) và **Frontend** (`npm run dev` tại `linguamate_fe`).
+2. Mở trình duyệt tại `http://localhost:3000`, đăng ký hoặc đăng nhập tài khoản học viên.
+3. **Kiểm thử Azure AI Speech (Luyện phát âm):**
+   - Vào menu **Luyện phát âm** (`/pronunciation`) → chọn 1 câu mẫu → bấm **Bắt đầu ghi âm** và đọc trực tiếp bằng micro → bấm **Dừng** → bấm **Gửi chấm phát âm**.
+   - Kết quả hiển thị đủ 4 điểm Azure (Accuracy, Fluency, Completeness, Pronunciation), điểm chi tiết từng từ & từng âm vị IPA, kèm phần giải thích lỗi tiếng Việt từ Gemini.
+4. **Kiểm thử Google Gemini Live API (Hội thoại giọng nói 2 chiều):**
+   - Vào menu **Hội thoại giọng nói** (`/conversation`) → chọn 1 trong 6 tình huống đóng vai → bấm **Bắt đầu hội thoại**.
+   - Bấm **Bắt đầu nói** → nói tiếng Anh trực tiếp bằng micro → bấm **Dừng & Gửi** để nghe AI đáp lại bằng giọng nói 24 kHz kèm transcript 2 chiều và nút **Gợi ý diễn đạt tự nhiên hơn**.
 
-    sample_sentences {
-        string id PK
-        string code UK
-        string content
-        string phonetic_ipa
-        string vietnamese_meaning
-        string pronunciation_tip
-        string focus_sounds
-        enum topic
-        enum level
-        string audio_url
-        int sort_order
-        boolean is_active
-    }
-
-    vocabulary_categories {
-        string id PK
-        string code UK
-        string name_en
-        string name_vi
-        string description_vi
-        int sort_order
-        boolean is_active
-    }
-
-    vocabulary_topics {
-        string id PK
-        string category_id FK
-        string code UK
-        string name_en
-        string name_vi
-        string description_vi
-        enum level
-        int sort_order
-        boolean is_active
-    }
-
-    vocabulary_words {
-        string id PK
-        string topic_id FK
-        string code UK
-        string word
-        string phonetic_ipa
-        string part_of_speech
-        string meaning_vi
-        string explanation_vi
-        string example_en
-        string example_vi
-        string audio_url
-        int sort_order
-        boolean is_active
-    }
-
-    grammar_groups {
-        string id PK
-        string code UK
-        string name_en
-        string name_vi
-        string description_vi
-        int sort_order
-        boolean is_active
-    }
-
-    grammar_lessons {
-        string id PK
-        string group_id FK
-        string code UK
-        string title_en
-        string title_vi
-        enum level
-        string summary_vi
-        json formulas
-        json usages
-        json common_mistakes
-        int sort_order
-        boolean is_active
-    }
-
-    grammar_exercises {
-        string id PK
-        string lesson_id FK
-        string code UK
-        enum question_type
-        string prompt_vi
-        string sentence_en
-        json options
-        string correct_answer
-        json accepted_answers
-        string explanation_vi
-        string related_rule_vi
-        string extra_example_en
-        string extra_example_vi
-        int sort_order
-        boolean is_active
-    }
-```
-
----
-
-### 1.3. ERD Nhóm 3 – Lượt luyện tập (Phát âm, Quiz Từ vựng, Bài tập Ngữ pháp)
-
-```mermaid
-erDiagram
-    users ||--o{ pronunciation_attempts : "practices"
-    sample_sentences ||--o{ pronunciation_attempts : "assessed_in"
-    users ||--o{ vocabulary_quiz_attempts : "takes"
-    vocabulary_topics |o--o{ vocabulary_quiz_attempts : "scoped_to"
-    users ||--o{ grammar_exercise_attempts : "submits"
-    grammar_lessons ||--o{ grammar_exercise_attempts : "tested_in"
-
-    users {
-        string id PK
-        string email UK
-        string full_name
-    }
-
-    sample_sentences {
-        string id PK
-        string code UK
-        string content
-    }
-
-    vocabulary_topics {
-        string id PK
-        string code UK
-        string name_vi
-    }
-
-    grammar_lessons {
-        string id PK
-        string code UK
-        string title_vi
-    }
-
-    pronunciation_attempts {
-        string id PK
-        string user_id FK
-        string sentence_id FK
-        string recognized_text
-        float accuracy_score
-        float fluency_score
-        float completeness_score
-        float pronunciation_score
-        float duration_seconds
-        json word_assessments
-        json raw_azure_summary
-        enum ai_explanation_status
-        string ai_explanation_vi
-        datetime ai_explained_at
-        string ai_error_message
-        int processing_time_ms
-        datetime created_at
-    }
-
-    vocabulary_quiz_attempts {
-        string id PK
-        string user_id FK
-        string topic_id FK
-        string source_mode
-        int total_questions
-        int correct_answers
-        float score_percent
-        json details
-        datetime created_at
-    }
-
-    grammar_exercise_attempts {
-        string id PK
-        string user_id FK
-        string lesson_id FK
-        int total_questions
-        int correct_answers
-        float score_percent
-        json details
-        datetime created_at
-    }
-```
-
----
-
-### 1.4. ERD Nhóm 4 – Hội thoại giọng nói AI & Gia sư AI
-
-```mermaid
-erDiagram
-    users ||--o{ voice_conversation_sessions : "starts"
-    voice_conversation_sessions ||--o{ voice_conversation_messages : "contains"
-    users ||--o{ ai_tutor_threads : "opens"
-    ai_tutor_threads ||--o{ ai_tutor_messages : "contains"
-
-    users {
-        string id PK
-        string email UK
-        string full_name
-    }
-
-    voice_conversation_sessions {
-        string id PK
-        string user_id FK
-        enum topic
-        string scenario_code
-        string scenario_title_vi
-        string ai_role_vi
-        enum level
-        enum status
-        int turn_count
-        float total_duration_seconds
-        string summary_vi
-        datetime started_at
-        datetime ended_at
-    }
-
-    voice_conversation_messages {
-        string id PK
-        string session_id FK
-        enum role
-        string transcript
-        float duration_seconds
-        json suggestion_json
-        datetime created_at
-    }
-
-    ai_tutor_threads {
-        string id PK
-        string user_id FK
-        string title
-        enum category
-        datetime created_at
-        datetime updated_at
-    }
-
-    ai_tutor_messages {
-        string id PK
-        string thread_id FK
-        enum role
-        string content
-        datetime created_at
-    }
-```
-
----
-
-### 1.5. ERD Nhóm 5 – Tiến độ học tập (Hoạt động tổng hợp, SRS Từ vựng, Ngữ pháp)
-
-```mermaid
-erDiagram
-    users ||--o{ learning_activities : "logs"
-    users ||--o{ user_word_progresses : "tracks_srs"
-    vocabulary_words ||--o{ user_word_progresses : "progress_of"
-    users ||--o{ user_grammar_progresses : "tracks_mastery"
-    grammar_lessons ||--o{ user_grammar_progresses : "progress_of"
-
-    users {
-        string id PK
-        string email UK
-        string full_name
-    }
-
-    vocabulary_words {
-        string id PK
-        string code UK
-        string word
-    }
-
-    grammar_lessons {
-        string id PK
-        string code UK
-        string title_vi
-    }
-
-    learning_activities {
-        string id PK
-        string user_id FK
-        enum module_type
-        string reference_id
-        float score
-        float duration_seconds
-        json metadata
-        datetime created_at
-    }
-
-    user_word_progresses {
-        string id PK
-        string user_id FK
-        string word_id FK
-        boolean is_favorite
-        enum memory_status
-        int srs_level
-        datetime next_review_at
-        boolean needs_review
-        int correct_count
-        int incorrect_count
-        datetime last_reviewed_at
-    }
-
-    user_grammar_progresses {
-        string id PK
-        string user_id FK
-        string lesson_id FK
-        enum mastery_status
-        float best_score_percent
-        float latest_score_percent
-        int attempts_count
-        datetime last_practiced_at
-    }
-```
-
----
-
-## PHẦN 2. MÃ CHẠY THỬ & KẾT QUẢ GỌI THỬ THỰC TẾ 2 DỊCH VỤ
-
-### 2.1. Hướng dẫn Mentor tự chạy kiểm thử (Node.js ≥ 22, không cần bật toàn bộ server)
-
-1. Sao chép `.env.example` thành `.env` (nếu chưa có) và điền khóa API của bạn (hoặc khóa được gửi riêng):
-   ```env
-   AZURE_SPEECH_KEY="<điền_key_azure_của_bạn>"
-   AZURE_SPEECH_REGION="southeastasia"
-   GEMINI_API_KEY="<điền_key_gemini_của_bạn>"
-   GEMINI_LIVE_MODEL="models/gemini-3.8-live"
-   ```
-2. Chạy lần lượt 2 mã kiểm thử độc lập:
-   ```bash
-   # 1. Chạy thử Azure AI Speech Pronunciation Assessment (en-US, IPA + Prosody)
-   node scripts/smoke-azure-speech.mjs
-
-   # 2. Chạy thử Google Gemini Live API (WebSocket BidiGenerateContent, Audio 2 chiều)
-   node scripts/smoke-gemini-live.mjs
-   ```
-
-*(Ngoài 2 script độc lập trên, mã tích hợp production nằm tại [`src/modules/pronunciation/providers/azure-speech.provider.ts`](../../src/modules/pronunciation/providers/azure-speech.provider.ts) và [`src/modules/voice-conversation/providers/gemini-live.provider.ts`](../../src/modules/voice-conversation/providers/gemini-live.provider.ts).)*
+*(Mã nguồn tích hợp production nằm tại [`src/modules/pronunciation/providers/azure-speech.provider.ts`](../src/modules/pronunciation/providers/azure-speech.provider.ts) và [`src/modules/voice-conversation/providers/gemini-live.provider.ts`](../src/modules/voice-conversation/providers/gemini-live.provider.ts).)*
 
 ---
 
@@ -438,7 +98,7 @@ erDiagram
 
 #### A. Azure AI Speech Pronunciation Assessment (`southeastasia` – gói Free F0)
 - **Đầu vào:** `sample-en-us.wav` (`80.686 bytes`, WAV PCM 16-bit, 16 kHz, Mono) – câu *"Nice to meet you this morning."*
-- **Kết quả:** `HTTP 200 OK` · **Thời gian phản hồi: `1.325 ms` (1,33 giây)** *(đạt mục tiêu ≤ 10 giây)*.
+- **Kết quả:** `HTTP 200 OK` · **Thời gian phản hồi: `1.268 – 1.325 ms` (~1,3 giây)** *(đạt mục tiêu ≤ 10 giây)*.
 ```json
 {
   "recognitionStatus": "Success",
