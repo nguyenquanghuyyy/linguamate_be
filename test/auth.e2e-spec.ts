@@ -129,9 +129,22 @@ describe('Auth & Users Integration (e2e)', () => {
       .send({ email: emailA, password: 'NewPassword456' })
       .expect(200);
 
-    // 8. Refresh works while logged in, then Logout (AUTH-03) revokes session
-    await agentA.post('/api/auth/refresh').expect(200);
+    // 8. Refresh works while logged in, then Logout (AUTH-03) revokes session AND invalidates copied access_token immediately
+    const refreshRes = await agentA.post('/api/auth/refresh').expect(200);
+    const setCookieHeader = refreshRes.get('Set-Cookie');
+    const accessCookiePair = setCookieHeader
+      ?.find((c) => c.startsWith('access_token='))
+      ?.split(';')[0];
+    const copiedAccessToken = accessCookiePair?.replace('access_token=', '');
+    expect(copiedAccessToken).toBeTruthy();
+
     await agentA.post('/api/auth/logout').expect(200);
     await agentA.get('/api/users/me').expect(401);
+
+    // Even if an attacker copied the still-unexpired access_token as a Bearer header, sid check rejects it immediately (0s window)
+    await request(app.getHttpServer())
+      .get('/api/users/me')
+      .set('Authorization', `Bearer ${copiedAccessToken}`)
+      .expect(401);
   });
 });

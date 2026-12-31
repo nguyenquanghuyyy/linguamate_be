@@ -98,6 +98,7 @@ model User {
   updatedAt    DateTime     @updatedAt @map("updated_at")
 
   refreshSessions        RefreshSession[]
+  passwordResetOtps      PasswordResetOtp[]
   pronunciationAttempts  PronunciationAttempt[]
   dailyUsageQuotas       DailyUsageQuota[]
   learningActivities     LearningActivity[]
@@ -127,6 +128,23 @@ model RefreshSession {
   @@index([userId])
   @@index([expiresAt])
   @@map("refresh_sessions")
+}
+
+model PasswordResetOtp {
+  id           String    @id @default(cuid())
+  userId       String    @map("user_id")
+  otpHash      String    @map("otp_hash")
+  attemptCount Int       @default(0) @map("attempt_count")
+  requestedIp  String?   @map("requested_ip")
+  expiresAt    DateTime  @map("expires_at")
+  consumedAt   DateTime? @map("consumed_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+  @@map("password_reset_otps")
 }
 
 model SampleSentence {

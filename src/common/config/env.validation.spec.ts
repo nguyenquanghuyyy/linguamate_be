@@ -41,4 +41,16 @@ describe('validateEnv', () => {
       }),
     ).toThrow(/at least 32/);
   });
+
+  it('normalizes Gmail App Password spaces automatically for smtp.gmail.com', () => {
+    const parsed = validateEnv({
+      ...validConfig,
+      SMTP_HOST: 'smtp.gmail.com',
+      SMTP_PORT: '465',
+      SMTP_USER: 'linguamate@gmail.com',
+      SMTP_PASS: 'abcd efgh ijkl mnop',
+    });
+    expect(parsed.SMTP_PASS).toBe('abcdefghijklmnop');
+    expect(parsed.SMTP_PORT).toBe(465);
+  });
 });

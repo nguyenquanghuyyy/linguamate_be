@@ -23,6 +23,11 @@ export interface ValidatedEnv {
   DAILY_GEMINI_EXPLANATION_LIMIT: number;
   MAX_AUDIO_UPLOAD_BYTES: number;
   MAX_AUDIO_DURATION_SECONDS: number;
+  SMTP_HOST: string;
+  SMTP_PORT: number;
+  SMTP_USER: string;
+  SMTP_PASS: string;
+  SMTP_FROM: string;
 }
 
 function parsePositiveInt(
@@ -136,6 +141,21 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
     60,
     98,
   );
+  const smtpPort = parsePositiveInt(
+    config.SMTP_PORT,
+    465,
+    'SMTP_PORT',
+    1,
+    65535,
+  );
+  const smtpHost =
+    String(config.SMTP_HOST ?? 'smtp.gmail.com').trim() || 'smtp.gmail.com';
+  const smtpUser = String(config.SMTP_USER ?? '').trim();
+  const rawSmtpPass = String(config.SMTP_PASS ?? '');
+  const smtpPass = smtpHost.toLowerCase().includes('gmail.com')
+    ? rawSmtpPass.replace(/\s+/g, '')
+    : rawSmtpPass.trim();
+  const smtpFrom = String(config.SMTP_FROM ?? '').trim();
 
   return {
     NODE_ENV: nodeEnv as ValidatedEnv['NODE_ENV'],
@@ -166,5 +186,10 @@ export function validateEnv(config: Record<string, unknown>): ValidatedEnv {
     DAILY_GEMINI_EXPLANATION_LIMIT: dailyGeminiLimit,
     MAX_AUDIO_UPLOAD_BYTES: maxAudioBytes,
     MAX_AUDIO_DURATION_SECONDS: maxAudioDuration,
+    SMTP_HOST: smtpHost,
+    SMTP_PORT: smtpPort,
+    SMTP_USER: smtpUser,
+    SMTP_PASS: smtpPass,
+    SMTP_FROM: smtpFrom,
   };
 }
